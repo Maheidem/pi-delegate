@@ -1,6 +1,9 @@
 # dependencies
 node_modules/
 
+# planning and evidence (archived in pi-coder-management)
+.planning/
+
 # build / typecheck artifacts
 *.tsbuildinfo
 dist/
