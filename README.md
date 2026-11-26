@@ -10,17 +10,14 @@ structured metadata, full transcript on disk), and can put the parent session
 into a **strict coordinator mode** where the parent may only delegate — the
 gate is an allowlist and exceptions fail closed.
 
-## Install (source of truth: this workspace)
+## Install
 
 ```bash
-# development: run from a pi session in this repo
-pi   # /delegate is auto-discovered from .pi/extensions or ~/.pi/agent/extensions
+pi install npm:@maheidem/pi-delegate@<x.y.z>
 ```
 
-Register globally by copying/symlinking `custom-extensions/delegate` into
-`~/.pi/agent/extensions/delegate` and adding it to
-`~/.pi/agent/settings.json → packages`, then `/reload`. No automated install
-is performed by this package.
+Use the exact version. Then run `/reload` in each open pi session.
+To try a local checkout without an install, run `pi -e ./extensions/index.ts` in this repo.
 
 ## Usage
 
@@ -48,8 +45,8 @@ Any unrecognized first word is shorthand for `run general …`.
 
 ### Terminal UI (v0.3.0)
 
-One centralized experience built on the vendored canonical `SettingsPanel`
-(never a bespoke panel). Everything reachable from the panel is also reachable
+One centralized experience built on the `SettingsPanel` of
+`@maheidem/pi-panel-kit` (never a bespoke panel). Everything reachable from the panel is also reachable
 as a nested command and from headless stdout — the same application method.
 
 - **Home dashboard** (`/delegate`, TUI) — health summary (version · mode,
@@ -75,8 +72,7 @@ as a nested command and from headless stdout — the same application method.
 - **Destructive actions** (cancel, strict on/off) require confirmation.
 
 Headless (`pi -p` / child mode) prints the same status/doctor/paths text, so
-panel ≡ command ≡ headless. Screens with pixel evidence live in
-`.planning/ui-redesign-2026-09-04/evidence/` (see `manifest.json`).
+panel ≡ command ≡ headless. The screen captures of the UI work are not in this repo.
 
 ### Timeouts
 
@@ -284,6 +280,14 @@ never free text we hope has the right shape:
   apply after `/reload` in that session — the version line makes a stale
   copy self-evident instead of indistinguishable from a regression.
 
+## Configuration
+
+- The user config file is `<agent dir>/delegate/config.json`. The agent dir comes from `getAgentDir()` (normally `~/.pi/agent`). The code exports the path as `CONFIG_PATH` from `extensions/config.ts`.
+- A project file `<project>/.pi/delegate/config.json` overlays the user config key by key (see "Timeouts").
+- The run store is `<agent dir>/delegate/runs/`. It keeps the newest `maxRuns` terminal receipts (default 50).
+- `/delegate paths` prints the config file, the run store and the agent dir.
+- The dashboard edits the same keys. A corrupt file is kept as evidence and the defaults load.
+
 ## Safety model (selected invariants)
 
 - The delegated task travels over child **RPC stdin**, never argv.
@@ -311,7 +315,7 @@ never free text we hope has the right shape:
   repairs are recorded on the receipt in a `curationNote` field (one-time
   2026-09-03 repair: receipts clobbered by pre-0.1.5 orphan recovery and
   later removed by retention were reconstructed from the parent sessions'
-  delegate tool results — see `.planning/`, excluded from the npm tarball).
+  delegate tool results; the evidence is not in this repo).
 - Strict mode is session-scoped, replayed per branch (tree/resume/fork safe),
   persisted via session custom entries; persistence failures degrade loudly
   but never silently disable the gate.
@@ -321,22 +325,29 @@ never free text we hope has the right shape:
 ## Development
 
 ```bash
+npm install
 npm run typecheck   # strict tsc, no emit
-npm test            # unit + runner (real RPC children) + application + UI + load
+npm test            # tests/run.mjs: each tests/*.test.ts file with an isolated HOME
 npm run test:e2e    # real pi session E2E (needs a working default model)
                     # E2E_SCENARIOS=D,F runs a targeted subset
+npm pack --dry-run  # the packed file list
 ```
 
-Design: `types.ts`/`config.ts`/`mode.ts`/`run-store.ts`/`rpc-jsonl.ts`/
-`runner.ts`/`application.ts` are Pi-free domain modules; `index.ts` is the
-sole Pi adapter (loads through jiti exactly as pi loads extensions; registers
-only `/delegate`, the `delegate` tool, and the `delegate-handoff` renderer).
+`npm test` never starts a live pi. `@maheidem/pi-panel-kit` supplies the generic UI parts and the test runner.
+
+Design: the runtime code is in `extensions/`. `types.ts`/`config.ts`/`mode.ts`/`run-store.ts`/`rpc-jsonl.ts`/
+`runner.ts`/`application.ts` are Pi-free domain modules; `extensions/index.ts` is the
+sole Pi adapter (loads through jiti exactly as pi loads extensions). The role prompts are in `roles/`.
 
 ## Provenance / attribution
 
 Built against `@earendil-works/pi-coding-agent` 0.84.4 and its official
-`subagent` and `plan-mode` extension examples (MIT). `ui/settings-panel.ts`
-is vendored from the local `/loop` extension's control panel (same author,
-same workspace; pi-extension-builder v0.1.0 template). RPC protocol shapes
+`subagent` and `plan-mode` extension examples (MIT). The `SettingsPanel` came
+from the `/loop` extension's control panel (same author). It is now part of
+`@maheidem/pi-panel-kit`. RPC protocol shapes
 follow the installed pi RPC documentation (`docs/rpc.md`) in
 `@earendil-works/pi-coding-agent`.
+
+## License
+
+MIT
