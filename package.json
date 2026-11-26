@@ -26,23 +26,8 @@
     "access": "public"
   },
   "files": [
-    "index.ts",
-    "application.ts",
-    "background.ts",
-    "ask.ts",
-    "commands.ts",
-    "config.ts",
-    "mode.ts",
-    "roles.ts",
-    "runner.ts",
-    "rpc-jsonl.ts",
-    "run-store.ts",
-    "types.ts",
-    "version.ts",
-    "handoff.ts",
-    "transcript-feed.ts",
+    "extensions/",
     "roles/",
-    "ui/",
     "README.md",
     "LICENSE"
   ],
@@ -67,7 +52,7 @@
   },
   "pi": {
     "extensions": [
-      "./index.ts"
+      "./extensions/index.ts"
     ]
   }
 }

@@ -9,7 +9,7 @@
  */
 import test from "node:test";
 import * as assert from "node:assert/strict";
-import { RunningView, type RunningViewState, } from "../ui/running-view.ts";
+import { RunningView, type RunningViewState, } from "../extensions/ui/running-view.ts";
 import { visibleWidth } from "@earendil-works/pi-tui";
 
 const theme: any = { fg: (_c: string, t: string) => t };

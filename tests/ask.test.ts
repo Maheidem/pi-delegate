@@ -16,7 +16,7 @@ import {
 	validateAskSubmission,
 	writeAskAnswerFile,
 	registerAskParentTool,
-} from "../ask.ts";
+} from "../extensions/ask.ts";
 import {
 	BackgroundManager,
 	formatChildNoteEnvelope,
@@ -24,8 +24,8 @@ import {
 	CHILD_NOTE_TYPE,
 	CHILD_QUESTION_TYPE,
 	type BackgroundManagerPorts,
-} from "../background.ts";
-import type { BackgroundRunHandle, DelegateRunResult, RoleName, SessionEntryLike } from "../types.ts";
+} from "../extensions/background.ts";
+import type { BackgroundRunHandle, DelegateRunResult, RoleName, SessionEntryLike } from "../extensions/types.ts";
 
 // ── fixtures (mirrors background.test.ts helpers, kept local) ──────────────
 

@@ -12,7 +12,8 @@ import * as url from "node:url";
 import type { DelegateRole, RoleName } from "./types.ts";
 import { ROLE_NAMES } from "./types.ts";
 
-const HERE = path.dirname(url.fileURLToPath(import.meta.url));
+// The roles/ folder is at the package root, one level above extensions/.
+const HERE = path.dirname(path.dirname(url.fileURLToPath(import.meta.url)));
 
 const GENERAL_TOOLS = ["read", "bash", "edit", "write", "grep", "find", "ls"] as const;
 const RESEARCH_TOOLS = [

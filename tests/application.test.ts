@@ -8,12 +8,12 @@ import * as assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import * as store from "../run-store.ts";
+import * as store from "../extensions/run-store.ts";
 
-import { DelegateApplicationImpl } from "../application.ts";
-import { loadConfig, DEFAULT_DELEGATE_CONFIG } from "../config.ts";
-import { projectValueCell } from "../ui/format.ts";
-import type { DelegateAppConfig } from "../types.ts";
+import { DelegateApplicationImpl } from "../extensions/application.ts";
+import { loadConfig, DEFAULT_DELEGATE_CONFIG } from "../extensions/config.ts";
+import { projectValueCell } from "../extensions/ui/format.ts";
+import type { DelegateAppConfig } from "../extensions/types.ts";
 
 function tmpDir(prefix: string): string {
 	return fs.mkdtempSync(path.join(os.tmpdir(), `delegate-app-${prefix}-`));
@@ -227,12 +227,12 @@ process.stdin.on("data", (c) => {
 	assert.ok(res.handoff.includes("truncated"));
 	assert.ok(Buffer.byteLength(res.handoff, "utf8") <= 2000 + 64);
 	// full transcript on disk, not in handoff (UTF-8 envelope records)
-	const { decodeTranscriptRecord } = await import("../types.ts");
+	const { decodeTranscriptRecord } = await import("../extensions/types.ts");
 	const txRecords = fs
 		.readFileSync(res.details.transcriptPath, "utf8")
 		.split("\n")
 		.filter(Boolean)
-		.map((l) => JSON.parse(l) as import("../types.ts").TranscriptRecordV1);
+		.map((l) => JSON.parse(l) as import("../extensions/types.ts").TranscriptRecordV1);
 	const rawAll = txRecords.map(decodeTranscriptRecord).join("");
 	assert.ok(rawAll.includes("Y".repeat(1000)));
 	assert.ok(txRecords.every((r) => typeof r.raw === "string" && r.rawBase64 === undefined), "valid UTF-8 records stay readable");
@@ -344,7 +344,7 @@ test("app: patchProjectConfig writes overlay; status reflects project source", a
 	assert.equal(a.patchProjectConfig(proj, "hardTimeoutMs", "soon"), "invalid duration 'soon' (use e.g. 90s, 10m, 2h, 1d, or bare ms)");
 	assert.equal(a.patchProjectConfig(proj, "nope", "5m"), "Unknown setting 'nope'.");
 	// corrupt project file: user wins, diagnosed
-	const { projectConfigPath } = await import("../config.ts");
+	const { projectConfigPath } = await import("../extensions/config.ts");
 	fs.writeFileSync(projectConfigPath(proj), "{ broken");
 	const s2 = a.getStatus(["read"], proj);
 	assert.equal(s2.timeouts.source, "user");
@@ -363,7 +363,7 @@ test("regression: project hard equal to user stays reported and rendered, absent
 	fs.mkdirSync(proj, { recursive: true });
 	const TWO_H = 7_200_000;
 	const a = app(dir, FAKE_OK, { hardTimeoutMs: TWO_H });
-	const { projectConfigPath, resolveRunTimeouts } = await import("../config.ts");
+	const { projectConfigPath, resolveRunTimeouts } = await import("../extensions/config.ts");
 
 	// (a) key ABSENT from the project file → still "not set"
 	const s0 = a.getStatus(["read"], proj);

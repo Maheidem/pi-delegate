@@ -9,9 +9,9 @@ import * as os from "node:os";
 import * as path from "node:path";
 import * as childProcess from "node:child_process";
 
-import { DEFAULT_DELEGATE_CONFIG, normalizeConfig, loadConfig, saveConfig, atomicWriteJson, loadConfigCascade, resolveRunTimeouts } from "../config.ts";
-import { parseDelegateCommand, validateTask, delegateCompletions } from "../commands.ts";
-import { DELEGATE_ROLES, isRoleName, resolveRole, intersectRoleTools, rolePromptExists } from "../roles.ts";
+import { DEFAULT_DELEGATE_CONFIG, normalizeConfig, loadConfig, saveConfig, atomicWriteJson, loadConfigCascade, resolveRunTimeouts } from "../extensions/config.ts";
+import { parseDelegateCommand, validateTask, delegateCompletions } from "../extensions/commands.ts";
+import { DELEGATE_ROLES, isRoleName, resolveRole, intersectRoleTools, rolePromptExists } from "../extensions/roles.ts";
 import {
 	newModeRuntime,
 	replayModeEntries,
@@ -23,11 +23,11 @@ import {
 	disableStrict,
 	STRICT_OVERLAY,
 	STRICT_ACTIVE_TOOLS,
-} from "../mode.ts";
-import { RpcJsonlParser, classifyRpcRecord } from "../rpc-jsonl.ts";
-import { truncateHandoff, buildChildArgs } from "../runner.ts";
-import { makeRunId, openRun, readRunMetadata, updateRunMetadata, listRuns, markOrphanedRuns, enforceRetention, runPaths, appendTranscriptRecord, isPidAlive, pidCommandLine, commandLineIsPi } from "../run-store.ts";
-import type { DelegateRequest, SessionEntryLike, ModeTransitionContext } from "../types.ts";
+} from "../extensions/mode.ts";
+import { RpcJsonlParser, classifyRpcRecord } from "../extensions/rpc-jsonl.ts";
+import { truncateHandoff, buildChildArgs } from "../extensions/runner.ts";
+import { makeRunId, openRun, readRunMetadata, updateRunMetadata, listRuns, markOrphanedRuns, enforceRetention, runPaths, appendTranscriptRecord, isPidAlive, pidCommandLine, commandLineIsPi } from "../extensions/run-store.ts";
+import type { DelegateRequest, SessionEntryLike, ModeTransitionContext } from "../extensions/types.ts";
 
 function tmpDir(prefix: string): string {
 	return fs.mkdtempSync(path.join(os.tmpdir(), `delegate-${prefix}-`));
@@ -632,7 +632,7 @@ test("store: listRuns sorted newest first with summaries", () => {
 // ── formatRunSummary (expanded TUI view) ─────────────────────────────────
 
 test("summary: structured handoff keeps Outcome + 2 lines per other section", async () => {
-	const { formatRunSummary } = await import("../index.ts");
+	const { formatRunSummary } = await import("../extensions/index.ts");
 	const res = {
 		ok: true,
 		handoff: [
@@ -658,7 +658,7 @@ test("summary: structured handoff keeps Outcome + 2 lines per other section", as
 });
 
 test("summary: unstructured handoff falls back to first lines", async () => {
-	const { formatRunSummary } = await import("../index.ts");
+	const { formatRunSummary } = await import("../extensions/index.ts");
 	const res = {
 		ok: true,
 		handoff: "line1\nline2\nline3",
@@ -669,7 +669,7 @@ test("summary: unstructured handoff falls back to first lines", async () => {
 });
 
 test("summary: failure shows error code", async () => {
-	const { formatRunSummary } = await import("../index.ts");
+	const { formatRunSummary } = await import("../extensions/index.ts");
 	const res = {
 		ok: false,
 		handoff: "",
@@ -680,7 +680,7 @@ test("summary: failure shows error code", async () => {
 });
 
 test("summary: maxLines caps output with a trailer", async () => {
-	const { formatRunSummary } = await import("../index.ts");
+	const { formatRunSummary } = await import("../extensions/index.ts");
 	const res = {
 		ok: true,
 		handoff: "## Outcome\n" + Array.from({ length: 30 }, (_, i) => `line ${i}`).join("\n"),
@@ -694,7 +694,7 @@ test("summary: maxLines caps output with a trailer", async () => {
 // ── Timeout: duration, flags, cascade ─────────────────────────────────────
 
 test("timeout: parseDuration handles units and bare ms", async () => {
-	const { parseDuration } = await import("../config.ts");
+	const { parseDuration } = await import("../extensions/config.ts");
 	assert.equal(parseDuration("90s"), 90_000);
 	assert.equal(parseDuration("10m"), 600_000);
 	assert.equal(parseDuration("2h"), 7_200_000);
@@ -705,7 +705,7 @@ test("timeout: parseDuration handles units and bare ms", async () => {
 });
 
 test("timeout: extractFlags pulls --timeout from any position", async () => {
-	const { extractFlags } = await import("../commands.ts");
+	const { extractFlags } = await import("../extensions/commands.ts");
 	const a = extractFlags("research a topic --timeout 30m");
 	assert.equal(a.task, "research a topic");
 	assert.equal(a.timeoutMs, 1_800_000);
@@ -722,7 +722,7 @@ test("timeout: extractFlags pulls --timeout from any position", async () => {
 });
 
 test("timeout: command grammar wires --timeout into run intents", async () => {
-	const { parseDelegateCommand } = await import("../commands.ts");
+	const { parseDelegateCommand } = await import("../extensions/commands.ts");
 	const a = parseDelegateCommand("run general fix the bug --timeout 2h");
 	assert.equal(a.kind, "run");
 	if (a.kind === "run") {
@@ -744,7 +744,7 @@ test("timeout: command grammar wires --timeout into run intents", async () => {
 });
 
 test("timeout: project config overlays user config field-by-field", async () => {
-	const { loadConfigCascade, projectConfigPath } = await import("../config.ts");
+	const { loadConfigCascade, projectConfigPath } = await import("../extensions/config.ts");
 	const fs = await import("node:fs");
 	const os = await import("node:os");
 	const path = await import("node:path");
@@ -776,7 +776,7 @@ test("timeout: project config overlays user config field-by-field", async () => 
 });
 
 test("timeout: project values are clamped by the same bounds", async () => {
-	const { loadConfigCascade, projectConfigPath } = await import("../config.ts");
+	const { loadConfigCascade, projectConfigPath } = await import("../extensions/config.ts");
 	const fs = await import("node:fs");
 	const os = await import("node:os");
 	const path = await import("node:path");
@@ -792,7 +792,7 @@ test("timeout: project values are clamped by the same bounds", async () => {
 });
 
 test("overlay: projectSetKeys reports every known key in the file, equal to base or not", async () => {
-	const { applyProjectOverlay, DEFAULT_DELEGATE_CONFIG, projectConfigPath } = await import("../config.ts");
+	const { applyProjectOverlay, DEFAULT_DELEGATE_CONFIG, projectConfigPath } = await import("../extensions/config.ts");
 	const fs = await import("node:fs");
 	const os = await import("node:os");
 	const path = await import("node:path");
@@ -822,7 +822,7 @@ test("overlay: projectSetKeys reports every known key in the file, equal to base
 // ── Timeout display + project saves ───────────────────────────────────────
 
 test("timeout: formatDuration renders human units", async () => {
-	const { formatDuration } = await import("../config.ts");
+	const { formatDuration } = await import("../extensions/config.ts");
 	assert.equal(formatDuration(500), "500ms");
 	assert.equal(formatDuration(45_000), "45s");
 	assert.equal(formatDuration(90_000), "1m 30s");
@@ -832,7 +832,7 @@ test("timeout: formatDuration renders human units", async () => {
 });
 
 test("timeout: resolveRunTimeouts caps inactivity at half of hard", async () => {
-	const { resolveRunTimeouts, DEFAULT_DELEGATE_CONFIG } = await import("../config.ts");
+	const { resolveRunTimeouts, DEFAULT_DELEGATE_CONFIG } = await import("../extensions/config.ts");
 	const base = { ...DEFAULT_DELEGATE_CONFIG, hardTimeoutMs: 30 * 60_000, inactivityTimeoutMs: 5 * 60_000 };
 	// no override: unchanged (5m < 15m cap); stuck-tool defaults to hard (R1)
 	assert.deepEqual(resolveRunTimeouts(base), { hardMs: 30 * 60_000, inactivityMs: 5 * 60_000, stuckToolMs: 30 * 60_000, hardSource: "config" });
@@ -846,7 +846,7 @@ test("timeout: resolveRunTimeouts caps inactivity at half of hard", async () => 
 });
 
 test("timeout: saveProjectConfig creates, merges, recovers from corruption", async () => {
-	const { saveProjectConfig, projectConfigPath } = await import("../config.ts");
+	const { saveProjectConfig, projectConfigPath } = await import("../extensions/config.ts");
 	const fs = await import("node:fs");
 	const os = await import("node:os");
 	const path = await import("node:path");
@@ -869,7 +869,7 @@ test("timeout: saveProjectConfig creates, merges, recovers from corruption", asy
 });
 
 test("timeout: clampConfigField rejects unknown keys, clamps bounds", async () => {
-	const { clampConfigField } = await import("../config.ts");
+	const { clampConfigField } = await import("../extensions/config.ts");
 	assert.equal(clampConfigField("hardTimeoutMs", 7200_000), 7_200_000);
 	assert.equal(clampConfigField("hardTimeoutMs", 999_999_999), 604_800_000);
 	assert.equal(clampConfigField("hardTimeoutMs", 10), 1_000);
@@ -880,7 +880,7 @@ test("timeout: clampConfigField rejects unknown keys, clamps bounds", async () =
 // ── R7: version provenance ───────────────────────────────────────────────
 
 test("R7: delegateVersion matches package.json", async () => {
-	const { delegateVersion } = await import("../version.ts");
+	const { delegateVersion } = await import("../extensions/version.ts");
 	const pkg = JSON.parse(fs.readFileSync(new URL("../package.json", import.meta.url), "utf8"));
 	assert.equal(delegateVersion(), pkg.version);
 	assert.notEqual(delegateVersion(), "unknown");
@@ -919,7 +919,7 @@ test("R22 config: defaultExecution defaults to background, normalizes both words
 });
 
 test("R22 config: project overlay carries defaultExecution", async () => {
-	const { loadConfigCascade, projectConfigPath } = await import("../config.ts");
+	const { loadConfigCascade, projectConfigPath } = await import("../extensions/config.ts");
 	const fs = await import("node:fs");
 	const os = await import("node:os");
 	const path = await import("node:path");
@@ -938,7 +938,7 @@ test("R22 config: project overlay carries defaultExecution", async () => {
 });
 
 test("R22 app: defaultExecution() + patchDefaultExecution() persist through saveConfig", async () => {
-	const { DelegateApplicationImpl } = await import("../application.ts");
+	const { DelegateApplicationImpl } = await import("../extensions/application.ts");
 	const fs = await import("node:fs");
 	const os = await import("node:os");
 	const path = await import("node:path");
@@ -957,7 +957,7 @@ test("R22 app: defaultExecution() + patchDefaultExecution() persist through save
 });
 
 test("R22 grammar: --background / --foreground flags extract; both → invalid", async () => {
-	const { parseDelegateCommand, extractFlags } = await import("../commands.ts");
+	const { parseDelegateCommand, extractFlags } = await import("../extensions/commands.ts");
 	const a = extractFlags("do the thing --background");
 	assert.equal(a.task, "do the thing");
 	assert.equal(a.execution, "background");
@@ -988,7 +988,7 @@ test("R22 grammar: --background / --foreground flags extract; both → invalid",
 });
 
 test("R22 grammar: /delegate fg mirrors bg (role optional, explicit foreground)", async () => {
-	const { parseDelegateCommand } = await import("../commands.ts");
+	const { parseDelegateCommand } = await import("../extensions/commands.ts");
 	const a = parseDelegateCommand("fg research read the spec now");
 	assert.equal(a.kind, "fg");
 	if (a.kind === "fg") {

@@ -13,9 +13,9 @@ import * as os from "node:os";
 import * as path from "node:path";
 import * as fs from "node:fs";
 
-import { parseDelegateCommand, delegateCompletions, RESERVED_FIRST_TOKENS as RESERVED } from "../commands.ts";
-import { DelegateApplicationImpl } from "../application.ts";
-import { DEFAULT_DELEGATE_CONFIG } from "../config.ts";
+import { parseDelegateCommand, delegateCompletions, RESERVED_FIRST_TOKENS as RESERVED } from "../extensions/commands.ts";
+import { DelegateApplicationImpl } from "../extensions/application.ts";
+import { DEFAULT_DELEGATE_CONFIG } from "../extensions/config.ts";
 
 // The parity table (panel key ⇄ nested command ⇄ app method), per FIELDS §5.
 const PARITY: Array<{ panelKey: string; verb: string; method: string }> = [

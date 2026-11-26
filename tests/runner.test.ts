@@ -9,10 +9,10 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 
-import { DelegateRunner, describeToolAction, type RunnerConfig } from "../runner.ts";
-import { openRun, runPaths } from "../run-store.ts";
-import { resolveRole } from "../roles.ts";
-import type { DelegateRequest } from "../types.ts";
+import { DelegateRunner, describeToolAction, type RunnerConfig } from "../extensions/runner.ts";
+import { openRun, runPaths } from "../extensions/run-store.ts";
+import { resolveRole } from "../extensions/roles.ts";
+import type { DelegateRequest } from "../extensions/types.ts";
 
 function tmpDir(prefix: string): string {
 	return fs.mkdtempSync(path.join(os.tmpdir(), `delegate-run-${prefix}-`));
@@ -497,7 +497,7 @@ process.stdin.on("data", (c) => {
 // ── R3: durable child session ────────────────────────────────────────────
 
 test("R3: child args persist sessions (--session-dir) or re-enter (--session)", async () => {
-	const { buildChildArgs } = await import("../runner.ts");
+	const { buildChildArgs } = await import("../extensions/runner.ts");
 	const role = resolveRole("general", "general");
 	const base = {
 		agentDir: "/a", role, task: "t", runId: "del_20260903T000000Z_00000000",

@@ -6,8 +6,8 @@
 import test from "node:test";
 import * as assert from "node:assert/strict";
 
-import { RunningView, type RunningViewState, type RunningViewHost } from "../ui/running-view.ts";
-import { SettingsPanel, type PanelSnapshot, type PanelResult } from "../ui/settings-panel.ts";
+import { RunningView, type RunningViewState, type RunningViewHost } from "../extensions/ui/running-view.ts";
+import { SettingsPanel, type PanelSnapshot, type PanelResult } from "../extensions/ui/settings-panel.ts";
 
 // Theme fake: identity colors (ANSI-free so width math is exact).
 const theme = {
@@ -165,7 +165,7 @@ test("ui: selection preserved across refresh", () => {
 
 // ── PeekView ──────────────────────────────────────────────────────────────
 
-import { PeekView } from "../ui/peek-view.ts";
+import { PeekView } from "../extensions/ui/peek-view.ts";
 
 test("ui: PeekView renders width-safe with live/final modes", () => {
 	const linesOf = (live: boolean) => {
@@ -223,7 +223,7 @@ test("ui: PeekView scrolling disables follow, f re-enables, q closes", () => {
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { FeedRing, feedEventsFromTranscript, renderFeedEvents } from "../transcript-feed.ts";
+import { FeedRing, feedEventsFromTranscript, renderFeedEvents } from "../extensions/transcript-feed.ts";
 
 test("feed: renderFeedEvents stamps relative time and marks", () => {
 	const start = Date.parse("2026-09-03T20:00:00Z");

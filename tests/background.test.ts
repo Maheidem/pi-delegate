@@ -26,15 +26,15 @@ import {
 	validateBackgroundDescription,
 	wasResultDelivered,
 	type BackgroundManagerPorts,
-} from "../background.ts";
-import { DelegateApplicationImpl } from "../application.ts";
-import { DEFAULT_DELEGATE_CONFIG } from "../config.ts";
+} from "../extensions/background.ts";
+import { DelegateApplicationImpl } from "../extensions/application.ts";
+import { DEFAULT_DELEGATE_CONFIG } from "../extensions/config.ts";
 import type {
 	BackgroundRunHandle,
 	DelegateRunResult,
 	RunMetadataV1,
 	SessionEntryLike,
-} from "../types.ts";
+} from "../extensions/types.ts";
 
 // ── fixtures ──────────────────────────────────────────────────────────────
 

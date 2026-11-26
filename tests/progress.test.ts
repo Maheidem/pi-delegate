@@ -6,7 +6,7 @@
 import test from "node:test";
 import * as assert from "node:assert/strict";
 
-import { DEFAULT_DELEGATE_CONFIG, normalizeConfig } from "../config.ts";
+import { DEFAULT_DELEGATE_CONFIG, normalizeConfig } from "../extensions/config.ts";
 import {
 	BackgroundManager,
 	formatProgressEnvelope,
@@ -14,9 +14,9 @@ import {
 	PROGRESS_TYPE,
 	type BackgroundManagerPorts,
 	type ProgressReport,
-} from "../background.ts";
-import { shouldEmitProgress, type ProgressReportConfig, type ProgressThrottleState } from "../runner.ts";
-import type { BackgroundRunHandle, DelegateRunResult } from "../types.ts";
+} from "../extensions/background.ts";
+import { shouldEmitProgress, type ProgressReportConfig, type ProgressThrottleState } from "../extensions/runner.ts";
+import type { BackgroundRunHandle, DelegateRunResult } from "../extensions/types.ts";
 
 // ── config ────────────────────────────────────────────────────────────────
 

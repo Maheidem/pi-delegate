@@ -29,7 +29,7 @@ async function loadFactory() {
 	}
 	const jitiMod = await import(jitiPath);
 	const jiti = (jitiMod.createJiti ?? jitiMod.default)(import.meta.url, { interopDefault: true });
-	const mod = await jiti.import(path.join(here, "..", "index.ts"));
+	const mod = await jiti.import(path.join(here, "..", "extensions", "index.ts"));
 	return (mod as { default?: unknown }).default;
 }
 

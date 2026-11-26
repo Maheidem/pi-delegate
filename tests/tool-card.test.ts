@@ -25,7 +25,7 @@ async function loadTool() {
 	const jiti = (await import(jitiPath)) as { createJiti?: (m: string, o: unknown) => { import: (p: string) => Promise<unknown> }; default?: (m: string, o: unknown) => { import: (p: string) => Promise<unknown> } };
 	const make = jiti.createJiti ?? jiti.default!;
 	const jitiInst = make(import.meta.url, { interopDefault: true });
-	const mod = (await jitiInst.import(path.join(here, "..", "index.ts"))) as { default: (pi: unknown) => void };
+	const mod = (await jitiInst.import(path.join(here, "..", "extensions", "index.ts"))) as { default: (pi: unknown) => void };
 	let captured: { renderCall: (a: unknown, t: unknown) => { render?: (w: number) => string[] }; renderResult: (r: unknown, o: unknown, t: unknown) => { render?: (w: number) => string[] } } | undefined;
 	const pi = {
 		registerCommand: () => {},
