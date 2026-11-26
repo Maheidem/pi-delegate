@@ -1,0 +1,10 @@
+# AGENTS.md
+
+Moved word for word from the pi-coder-management workspace on 2026-11-26. Paths that start with `custom-extensions/<old name>/` are now relative to this repository root.
+
+- `custom-extensions/delegate` is published to npm as `@maheidem/pi-delegate` and installed through the agent-global `npm:` store (the delegate entry in `~/.pi/agent/settings.json → packages`), so the version pi runs is the store copy — check with `grep '"version"' ~/.pi/agent/npm/node_modules/@maheidem/pi-delegate/package.json`, never the project `node_modules` (a stale `github:` dep once left a 0.1.0 trap there; removed 2026-09-03).
+  - Publish flow: `npm test` (unit + real e2e + **tarball-integrity**, see `tests/tarball.test.ts`) → `npm version 0.x.y --no-git-tag-version` → commit + push → `npm publish` → `pi install npm:@maheidem/pi-delegate@<exact-version>` → `/reload` in affected sessions.
+  - The run store (`~/.pi/agent/delegate/runs/`) silently purges the oldest terminal receipts at startup (default `maxRuns: 50`) — old evidence can vanish between turns. The session JSONL is the durable layer; receipts are reconstructable from the session's delegate tool results (see the `pi-session-forensics` skill; one-off repairs record a `curationNote` on the receipt).
+  - E2E (`npm run test:e2e`) needs a working default model (local oMLX); `E2E_SCENARIOS=D,F` selects a subset; the harness strips `npm:@maheidem/pi-delegate` from the isolated agent-settings copy so the source under test is the only loaded delegate copy.
+
+- **A delegate receipt's `model` field is NOT proof of the child's model.** `run-store.ts:95` persists `model: request.parentModel` unconditionally, so a pinned child still records the PARENT model (`mac-m3/qwen3.8-flash@adaptive` appeared while children actually ran `local-mac/Qwen3.8-27B`). Ground truth: `lsof -nP -a -p <pid> -i` — the oMLX peer distinguishes local (`127.0.0.1:8123` = Qwen3.8-27B) from remote (`192.168.31.152:8123` = qwen3.8-flash). Note macOS `lsof` needs `-a` to AND `-p` with `-i`, and hides child argv entirely.
