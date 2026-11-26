@@ -21,6 +21,19 @@ const LIVE_CFG = path.join(os.homedir(), ".pi", "agent");
 // default model/providers without touching live config or polluting the
 // live run-store.
 const E2E_CFG = fs.mkdtempSync(path.join(os.tmpdir(), "delegate-e2e-cfg-"));
+// The copy holds the live credentials (auth.json). Delete it on every path:
+// success, failure, skip, crash ("exit" fires for all of them) and signals.
+const removeE2eCfg = () => {
+	try {
+		fs.rmSync(E2E_CFG, { recursive: true, force: true });
+	} catch {
+		// nothing more to do at exit
+	}
+};
+process.on("exit", removeE2eCfg);
+for (const [signal, code] of [["SIGINT", 130], ["SIGTERM", 143], ["SIGHUP", 129]]) {
+	process.on(signal, () => process.exit(code));
+}
 try {
 	fs.cpSync(LIVE_CFG, E2E_CFG, {
 		recursive: true,
