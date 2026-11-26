@@ -31,5 +31,5 @@ It follows the pi extension standard of the `pi-extension-builder` skill.
   - The harness removes `npm:@maheidem/pi-delegate` from its isolated copy of the agent settings. Thus the source under test is the only delegate copy that loads.
   - The harness copies the package, with `node_modules/@maheidem/pi-panel-kit`, into a temporary workspace.
 - The `model` field of a delegate receipt is NOT proof of the child model. `extensions/run-store.ts:95` stores `model: request.parentModel` always. A pinned child still records the PARENT model (`mac-m3/qwen3.8-flash@adaptive` appeared while the children ran `local-mac/Qwen3.8-27B`).
-  - Use `lsof -nP -a -p <pid> -i` for the truth. The oMLX peer shows local (`127.0.0.1:8123` = Qwen3.8-27B) or remote (`192.168.31.152:8123` = qwen3.8-flash).
+  - Use `lsof -nP -a -p <pid> -i` for the truth. The oMLX peer shows local (`127.0.0.1:8123` = Qwen3.8-27B) or remote (`10.0.0.2:8123` = qwen3.8-flash).
   - macOS `lsof` needs `-a` to AND `-p` with `-i`. It does not show the argv of a child.
