@@ -29,6 +29,7 @@
     "extensions/",
     "roles/",
     "README.md",
+    "CHANGELOG.md",
     "LICENSE"
   ],
   "scripts": {
