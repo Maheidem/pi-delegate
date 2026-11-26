@@ -38,6 +38,9 @@
     "test:e2e": "node tests/e2e.mjs",
     "prepack": "npm run typecheck && npm test"
   },
+  "dependencies": {
+    "@maheidem/pi-panel-kit": "^0.1.0"
+  },
   "peerDependencies": {
     "@earendil-works/pi-coding-agent": ">=0.84.4",
     "@earendil-works/pi-tui": "*",

@@ -39,9 +39,9 @@ import type {
 	RunStreamUpdate,
 	SessionEntryLike,
 } from "./types.ts";
-import { SettingsPanel, type PanelSnapshot, type PanelActionResult, type PanelSection, type PanelRow } from "./ui/settings-panel.ts";
-import { shortModel, formatTokens, formatCost, stateGlyph, progressBar, projectValueCell } from "./ui/format.ts";
-import { renderToolCallCard, renderToolPlainCard, renderToolResultCard, type ToolCardLine } from "./ui/tool-card.ts";
+import { SettingsPanel, type PanelSnapshot, type PanelActionResult, type PanelSection, type PanelRow } from "@maheidem/pi-panel-kit";
+import { shortModel, formatTokens, formatCost, stateGlyph, progressBar, projectValueCell } from "@maheidem/pi-panel-kit";
+import { renderToolCallCard, renderToolPlainCard, renderToolResultCard, type ToolCardLine } from "@maheidem/pi-panel-kit";
 import { RunningView, type RunningViewState } from "./ui/running-view.ts";
 import { PeekView } from "./ui/peek-view.ts";
 import { FeedRing, feedEventsFromTranscript, renderFeedEvents } from "./transcript-feed.ts";

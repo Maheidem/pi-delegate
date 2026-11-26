@@ -7,8 +7,8 @@
 
 import { truncateToWidth, visibleWidth, matchesKey, type Component } from "@earendil-works/pi-tui";
 import type { Theme, KeybindingsManager, ThemeColor } from "@earendil-works/pi-coding-agent";
-import { frameHeight, padToFrame } from "./panel-frame.ts";
-import type { PanelSnapshot } from "./settings-panel.ts";
+import { frameHeight, padToFrame } from "@maheidem/pi-panel-kit";
+import type { PanelSnapshot } from "@maheidem/pi-panel-kit";
 
 export interface PeekViewState {
 	/** Header: run id + state/model. */

@@ -1,7 +1,7 @@
-/** ui/format.ts — canonical formatters (reuse mandate, FIELDS §2/§3). */
+/** Kit formatters from @maheidem/pi-panel-kit, as delegate uses them (FIELDS §2/§3). */
 import test from "node:test";
 import * as assert from "node:assert/strict";
-import { formatDuration, formatTokens, formatCost, formatSize, shortModel, stateGlyph, progressBar, projectValueCell } from "../extensions/ui/format.ts";
+import { formatDuration, formatTokens, formatCost, formatSize, shortModel, stateGlyph, progressBar, projectValueCell } from "@maheidem/pi-panel-kit";
 
 test("formatDuration delegates to config canonical", () => {
 	assert.equal(formatDuration(0), "0ms");

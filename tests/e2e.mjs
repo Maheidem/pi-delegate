@@ -278,6 +278,8 @@ function makeWorkspace() {
 		recursive: true,
 		filter: (src) => {
 			const rel = src.slice(EXT_ROOT.length);
+			// The kit is a runtime dependency. Copy it and skip the other node_modules.
+			if (/^\/node_modules(\/@maheidem(\/pi-panel-kit(\/.*)?)?)?$/.test(rel)) return true;
 			return !/node_modules|tests|\.tsbuildinfo/.test(rel);
 		},
 	});

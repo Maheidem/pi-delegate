@@ -7,7 +7,7 @@ import test from "node:test";
 import * as assert from "node:assert/strict";
 
 import { RunningView, type RunningViewState, type RunningViewHost } from "../extensions/ui/running-view.ts";
-import { SettingsPanel, type PanelSnapshot, type PanelResult } from "../extensions/ui/settings-panel.ts";
+import { SettingsPanel, type PanelSnapshot, type PanelResult } from "@maheidem/pi-panel-kit";
 
 // Theme fake: identity colors (ANSI-free so width math is exact).
 const theme = {
