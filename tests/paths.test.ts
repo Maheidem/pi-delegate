@@ -6,9 +6,9 @@
  * so the run never reads or writes the live agent dir.
  */
 import test from "node:test";
+import { tempDir } from "./temp-dir.ts";
 import * as assert from "node:assert/strict";
 import * as fs from "node:fs";
-import * as os from "node:os";
 import * as path from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
@@ -17,7 +17,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const require_ = createRequire(import.meta.url);
 
 test("paths: /delegate paths prints CONFIG_PATH from getAgentDir()", async () => {
-	const agentDir = fs.mkdtempSync(path.join(os.tmpdir(), "delegate-paths-"));
+	const agentDir = tempDir("delegate-paths-");
 	delete process.env.PI_DELEGATE_AGENT_DIR;
 	process.env.PI_CODING_AGENT_DIR = agentDir;
 	let jitiPath: string;

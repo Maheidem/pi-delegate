@@ -3,9 +3,9 @@
  * RPC JSONL parser, handoff truncation, run-store persistence.
  */
 import test from "node:test";
+import { tempDir } from "./temp-dir.ts";
 import * as assert from "node:assert/strict";
 import * as fs from "node:fs";
-import * as os from "node:os";
 import * as path from "node:path";
 import * as childProcess from "node:child_process";
 
@@ -30,7 +30,7 @@ import { makeRunId, openRun, readRunMetadata, updateRunMetadata, listRuns, markO
 import type { DelegateRequest, SessionEntryLike, ModeTransitionContext } from "../extensions/types.ts";
 
 function tmpDir(prefix: string): string {
-	return fs.mkdtempSync(path.join(os.tmpdir(), `delegate-${prefix}-`));
+	return tempDir(`delegate-${prefix}-`);
 }
 
 // ── config ───────────────────────────────────────────────────────────────
@@ -746,9 +746,8 @@ test("timeout: command grammar wires --timeout into run intents", async () => {
 test("timeout: project config overlays user config field-by-field", async () => {
 	const { loadConfigCascade, projectConfigPath } = await import("../extensions/config.ts");
 	const fs = await import("node:fs");
-	const os = await import("node:os");
 	const path = await import("node:path");
-	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "delegate-tmo-"));
+	const dir = tempDir("delegate-tmo-");
 	const agentDir = path.join(dir, "agent");
 	const proj = path.join(dir, "proj");
 	fs.mkdirSync(agentDir, { recursive: true });
@@ -778,9 +777,8 @@ test("timeout: project config overlays user config field-by-field", async () => 
 test("timeout: project values are clamped by the same bounds", async () => {
 	const { loadConfigCascade, projectConfigPath } = await import("../extensions/config.ts");
 	const fs = await import("node:fs");
-	const os = await import("node:os");
 	const path = await import("node:path");
-	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "delegate-tmo-clamp-"));
+	const dir = tempDir("delegate-tmo-clamp-");
 	const agentDir = path.join(dir, "agent");
 	const proj = path.join(dir, "proj");
 	fs.mkdirSync(agentDir, { recursive: true });
@@ -794,9 +792,8 @@ test("timeout: project values are clamped by the same bounds", async () => {
 test("overlay: projectSetKeys reports every known key in the file, equal to base or not", async () => {
 	const { applyProjectOverlay, DEFAULT_DELEGATE_CONFIG, projectConfigPath } = await import("../extensions/config.ts");
 	const fs = await import("node:fs");
-	const os = await import("node:os");
 	const path = await import("node:path");
-	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "delegate-setkeys-"));
+	const dir = tempDir("delegate-setkeys-");
 	const proj = path.join(dir, "proj");
 	const base = { ...DEFAULT_DELEGATE_CONFIG };
 	// missing file → neither array populated
@@ -848,9 +845,8 @@ test("timeout: resolveRunTimeouts caps inactivity at half of hard", async () => 
 test("timeout: saveProjectConfig creates, merges, recovers from corruption", async () => {
 	const { saveProjectConfig, projectConfigPath } = await import("../extensions/config.ts");
 	const fs = await import("node:fs");
-	const os = await import("node:os");
 	const path = await import("node:path");
-	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "delegate-proj-save-"));
+	const dir = tempDir("delegate-proj-save-");
 	const pPath = projectConfigPath(dir);
 	// create
 	saveProjectConfig(dir, { hardTimeoutMs: 7_200_000 });
@@ -921,9 +917,8 @@ test("R22 config: defaultExecution defaults to background, normalizes both words
 test("R22 config: project overlay carries defaultExecution", async () => {
 	const { loadConfigCascade, projectConfigPath } = await import("../extensions/config.ts");
 	const fs = await import("node:fs");
-	const os = await import("node:os");
 	const path = await import("node:path");
-	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "delegate-exec-"));
+	const dir = tempDir("delegate-exec-");
 	const agentDir = path.join(dir, "agent");
 	const proj = path.join(dir, "proj");
 	fs.mkdirSync(path.join(agentDir, "delegate"), { recursive: true });
@@ -940,9 +935,8 @@ test("R22 config: project overlay carries defaultExecution", async () => {
 test("R22 app: defaultExecution() + patchDefaultExecution() persist through saveConfig", async () => {
 	const { DelegateApplicationImpl } = await import("../extensions/application.ts");
 	const fs = await import("node:fs");
-	const os = await import("node:os");
 	const path = await import("node:path");
-	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "delegate-exec-app-"));
+	const dir = tempDir("delegate-exec-app-");
 	const app = new DelegateApplicationImpl({ agentDir: dir, config: { ...DEFAULT_DELEGATE_CONFIG } });
 	assert.equal(app.defaultExecution(), "background");
 	assert.equal(app.patchDefaultExecution("foreground"), null);

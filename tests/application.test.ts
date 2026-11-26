@@ -4,9 +4,9 @@
  * retention, handoff bounds.
  */
 import test from "node:test";
+import { tempDir } from "./temp-dir.ts";
 import * as assert from "node:assert/strict";
 import * as fs from "node:fs";
-import * as os from "node:os";
 import * as path from "node:path";
 import * as store from "../extensions/run-store.ts";
 
@@ -16,7 +16,7 @@ import { projectValueCell } from "@maheidem/pi-panel-kit";
 import type { DelegateAppConfig } from "../extensions/types.ts";
 
 function tmpDir(prefix: string): string {
-	return fs.mkdtempSync(path.join(os.tmpdir(), `delegate-app-${prefix}-`));
+	return tempDir(`delegate-app-${prefix}-`);
 }
 
 function fastConfig(overrides: Partial<DelegateAppConfig> = {}): DelegateAppConfig {

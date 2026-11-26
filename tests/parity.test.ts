@@ -8,8 +8,8 @@
  * but had no panel row).
  */
 import test from "node:test";
+import { tempDir } from "./temp-dir.ts";
 import * as assert from "node:assert/strict";
-import * as os from "node:os";
 import * as path from "node:path";
 import * as fs from "node:fs";
 
@@ -51,7 +51,7 @@ test("parity: every nested verb parses to a non-invalid intent", () => {
 });
 
 test("parity: every panel action key has a command verb and an app method", () => {
-	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "delegate-parity-"));
+	const dir = tempDir("delegate-parity-");
 	const app = new DelegateApplicationImpl({ agentDir: dir, config: DEFAULT_DELEGATE_CONFIG });
 	for (const row of PARITY) {
 		const verbHead = row.verb.split(/\s+/)[0]!;

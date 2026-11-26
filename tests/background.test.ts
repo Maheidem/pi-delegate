@@ -6,8 +6,8 @@
  * purged receipt), and runBackground validation passthrough.
  */
 import test from "node:test";
+import { tempDir } from "./temp-dir.ts";
 import * as assert from "node:assert/strict";
-import * as os from "node:os";
 import * as path from "node:path";
 import * as fs from "node:fs";
 
@@ -456,7 +456,7 @@ test("R12: malformed ledger entries never break reconcile", () => {
 // ── R8: runBackground validation passthrough (no spawn) ──────────────────
 
 test("R8: runBackground returns validation errors without spawning", () => {
-	const agentDir = fs.mkdtempSync(path.join(os.tmpdir(), "delegate-bg-test-"));
+	const agentDir = tempDir("delegate-bg-test-");
 	const app = new DelegateApplicationImpl({ agentDir, config: { ...DEFAULT_DELEGATE_CONFIG } });
 	const untrusted = app.runBackground({
 		task: "do the thing now",

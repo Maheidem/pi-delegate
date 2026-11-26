@@ -5,9 +5,9 @@
  * wakes, answer file round-trip, run-terminal withdrawal).
  */
 import test from "node:test";
+import { tempDir } from "./temp-dir.ts";
 import * as assert from "node:assert/strict";
 import * as fs from "node:fs";
-import * as os from "node:os";
 import * as path from "node:path";
 
 import {
@@ -153,7 +153,7 @@ test("R17/R18: onAsk question wakes, note never wakes; end withdraws pending", a
 });
 
 test("R17: answer writes the file through the handle and clears pending", async () => {
-	const askDir = fs.mkdtempSync(path.join(os.tmpdir(), "delegate-ask-test-"));
+	const askDir = tempDir("delegate-ask-test-");
 	const { ports, sent } = makePorts();
 	const manager = new BackgroundManager(ports);
 	const d = deferredHandle("del_a");

@@ -4,9 +4,9 @@
  * tool (delegate), plus the gate and lifecycle handlers; inert in children.
  */
 import test from "node:test";
+import { tempDir } from "./temp-dir.ts";
 import * as assert from "node:assert/strict";
 import * as fs from "node:fs";
-import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
@@ -15,7 +15,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const require_ = createRequire(import.meta.url);
 
 function isolatedAgentDir(): string {
-	return fs.mkdtempSync(path.join(os.tmpdir(), "delegate-load-"));
+	return tempDir("delegate-load-");
 }
 
 async function loadFactory() {

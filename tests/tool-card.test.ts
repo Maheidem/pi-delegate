@@ -5,9 +5,9 @@
  * bare-`error:` rendering for cancelled/timeout and canonical tokens.
  */
 import test from "node:test";
+import { tempDir } from "./temp-dir.ts";
 import * as assert from "node:assert/strict";
 import * as fs from "node:fs";
-import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
@@ -35,7 +35,7 @@ async function loadTool() {
 		on: () => {},
 		registerMessageRenderer: () => {},
 	};
-	process.env.PI_DELEGATE_AGENT_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "delegate-card-"));
+	process.env.PI_DELEGATE_AGENT_DIR = tempDir("delegate-card-");
 	mod.default(pi);
 	assert.ok(captured, "delegate tool captured");
 	return captured!;

@@ -4,9 +4,9 @@
  * UI auto-cancel, idle timeout, idempotent cancellation, bounded handoff.
  */
 import test from "node:test";
+import { tempDir } from "./temp-dir.ts";
 import * as assert from "node:assert/strict";
 import * as fs from "node:fs";
-import * as os from "node:os";
 import * as path from "node:path";
 
 import { DelegateRunner, describeToolAction, type RunnerConfig } from "../extensions/runner.ts";
@@ -15,7 +15,7 @@ import { resolveRole } from "../extensions/roles.ts";
 import type { DelegateRequest } from "../extensions/types.ts";
 
 function tmpDir(prefix: string): string {
-	return fs.mkdtempSync(path.join(os.tmpdir(), `delegate-run-${prefix}-`));
+	return tempDir(`delegate-run-${prefix}-`);
 }
 
 const FAST: RunnerConfig = {

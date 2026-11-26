@@ -4,6 +4,7 @@
  * injection through the component hosts (§12).
  */
 import test from "node:test";
+import { tempDir } from "./temp-dir.ts";
 import * as assert from "node:assert/strict";
 
 import { RunningView, type RunningViewState, type RunningViewHost } from "../extensions/ui/running-view.ts";
@@ -221,7 +222,6 @@ test("ui: PeekView scrolling disables follow, f re-enables, q closes", () => {
 // ── transcript-feed formatting (Pi-free) ─────────────────────────────────
 
 import * as fs from "node:fs";
-import * as os from "node:os";
 import * as path from "node:path";
 import { FeedRing, feedEventsFromTranscript, renderFeedEvents } from "../extensions/transcript-feed.ts";
 
@@ -254,7 +254,7 @@ test("feed: ring keeps a bounded window", () => {
 });
 
 test("feed: transcript decode → events (raw + base64 eras)", () => {
-	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "feed-"));
+	const dir = tempDir("feed-");
 	const file = path.join(dir, "t.jsonl");
 	const t0 = "2026-09-03T20:00:00.000Z";
 	const recs = [
@@ -284,7 +284,7 @@ test("feed: content that merely MENTIONS 'error' never renders as failure (del_2
 	// successful read of a source file as ✗ in the live feed. Failure now comes
 	// from the AUTHORITATIVE status flags only — top-level `isError` (what Pi's
 	// RPC actually emits), `result.isError`, or snake_case `is_error`.
-	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "feed-err-"));
+	const dir = tempDir("feed-err-");
 	const file = path.join(dir, "t.jsonl");
 	const t0 = Date.parse("2026-09-08T11:39:30.000Z");
 	const mk = (seq: number, sec: number, rec: unknown) => ({
