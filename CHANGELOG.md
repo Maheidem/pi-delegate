@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [0.8.0]
 
 - Move the runtime code to `extensions/`. The pi entry is `./extensions/index.ts`.
 - Import the shared UI parts from `@maheidem/pi-panel-kit`. The local copies are gone.
