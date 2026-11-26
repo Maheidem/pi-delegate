@@ -22,6 +22,7 @@ import {
 import { Text } from "@earendil-works/pi-tui";
 
 import { CONFIG_PATH, formatDuration, loadConfig, parseDuration, saveConfig } from "./config.ts";
+import { COMMAND_NAME } from "./metadata.ts";
 import * as fsSync from "node:fs";
 import { delegateVersion } from "./version.ts";
 import { HandoffToolParams, validateHandoffSubmission, type HandoffSubmission } from "./handoff.ts";
@@ -1181,7 +1182,7 @@ export default function delegateExtension(pi: ExtensionAPI) {
 
 	// ── 4. /delegate command ───────────────────────────────────────────────
 
-	pi.registerCommand("delegate", {
+	pi.registerCommand(COMMAND_NAME, {
 		description: "Delegate tasks to isolated child Pi sessions; strict delegation mode gate.",
 		getArgumentCompletions: (prefix: string) => {
 			const items = delegateCompletions(prefix, app.recentRunIds(6)).map((v) => ({ value: v, label: v }));
