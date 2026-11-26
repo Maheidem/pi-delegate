@@ -21,7 +21,7 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
 
-import { formatDuration, loadConfig, parseDuration, saveConfig } from "./config.ts";
+import { CONFIG_PATH, formatDuration, loadConfig, parseDuration, saveConfig } from "./config.ts";
 import * as fsSync from "node:fs";
 import { delegateVersion } from "./version.ts";
 import { HandoffToolParams, validateHandoffSubmission, type HandoffSubmission } from "./handoff.ts";
@@ -212,9 +212,12 @@ export default function delegateExtension(pi: ExtensionAPI) {
 	}
 	// 2. Construct state — no child, no timers at load time.
 	// PI_DELEGATE_AGENT_DIR is a test override; production uses getAgentDir().
-	const agentDir = process.env.PI_DELEGATE_AGENT_DIR || getAgentDir();
+	const agentDirOverride = process.env.PI_DELEGATE_AGENT_DIR;
+	const agentDir = agentDirOverride || getAgentDir();
 	const { config, unknownKeys, recoveredFromCorrupt, corruptEvidencePath } = loadConfig(agentDir);
 	const app = new DelegateApplicationImpl({ agentDir, config });
+	// The paths verb prints CONFIG_PATH. The test override moves the file below its own dir.
+	const configPath = agentDirOverride ? app.paths().configPath : CONFIG_PATH;
 	// Startup orphan recovery (§10.6): receipts only; never kills PIDs.
 	app.markOrphansOnStartup();
 
@@ -1192,7 +1195,7 @@ export default function delegateExtension(pi: ExtensionAPI) {
 					return;
 				case "paths": {
 					const p = app.paths();
-					say(ctx, ["[delegate paths]", `config: ${p.configPath}`, `runs:   ${p.runsDir}`, `agent:  ${p.agentDir}`].join("\n"));
+					say(ctx, ["[delegate paths]", `config: ${configPath}`, `runs:   ${p.runsDir}`, `agent:  ${p.agentDir}`].join("\n"));
 					return;
 				}
 				case "doctor":
@@ -1664,7 +1667,7 @@ export default function delegateExtension(pi: ExtensionAPI) {
 			}
 			if (action === "paths") {
 				const p = app.paths();
-				say(ctx, [`[delegate paths]`, `config: ${p.configPath}`, `runs:   ${p.runsDir}`].join("\n"));
+				say(ctx, [`[delegate paths]`, `config: ${configPath}`, `runs:   ${p.runsDir}`].join("\n"));
 				continue;
 			}
 			if (action === "inspect-last") {

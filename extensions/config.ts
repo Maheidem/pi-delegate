@@ -5,6 +5,7 @@
 
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import type { RoleName } from "./types.ts";
 import { ROLE_NAMES } from "./types.ts";
 
@@ -212,6 +213,9 @@ function applyKnownField(config: DelegateConfigV1, key: string, value: unknown):
 		Math.max(min ?? 0, Math.trunc(numeric)),
 	) as never;
 }
+
+/** The config file of this extension: `<agent dir>/delegate/config.json`. */
+export const CONFIG_PATH = path.join(getAgentDir(), "delegate", "config.json");
 
 export interface ConfigLoadResult {
 	config: DelegateConfigV1;
