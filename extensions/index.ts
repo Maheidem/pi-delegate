@@ -1518,8 +1518,8 @@ export default function delegateExtension(pi: ExtensionAPI) {
 				{ key: "cfg:child:model", label: "Child model", value: child?.model ?? "(inherited)", rawValue: child?.model ?? "", kind: "input", inputHint: "provider/model e.g. local-mac/Qwen3.8-27B — blank clears" },
 				{ key: "cfg:child:thinking", label: "Child thinking", value: child?.thinking ?? "(inherited)", rawValue: child?.thinking ?? "", kind: "input", inputHint: "e.g. minimal / high — blank clears" },
 				{ key: "cfg:child:tools", label: "Child tools", value: child?.tools ? (child.tools.length ? child.tools.join(", ") : "(none - handoff only)") : "(role ceiling)", rawValue: child?.tools ? child.tools.join(", ") : "", kind: "input", inputHint: "comma-separated allowlist — blank = role ceiling" },
-				{ key: "child-context-toggle", label: "Child context", value: child?.context ?? "standard", kind: "action" },
-				{ key: "child-trust-toggle", label: "Child project trust", value: child?.trustProject === undefined ? `(parent: ${effectiveTrust ? "approved" : "declined"})` : (child.trustProject ? "approved" : "declined"), kind: "action" },
+				{ key: "cfg:child:context", label: "Child context", value: child?.context ?? "standard", rawValue: child?.context ?? "", kind: "input", inputHint: "standard | minimal — blank clears" },
+				{ key: "cfg:child:trustProject", label: "Child project trust", value: child?.trustProject === undefined ? `(parent: ${effectiveTrust ? "approved" : "declined"})` : (child.trustProject ? "approved" : "declined"), rawValue: child?.trustProject === undefined ? "" : String(child.trustProject), kind: "input", inputHint: "true | false — blank clears" },
 			];
 		};
 		try {
@@ -1537,7 +1537,7 @@ export default function delegateExtension(pi: ExtensionAPI) {
 						apply: (key: string, raw: string): string | null => {
 							const m = /^cfg:user:([A-Za-z0-9]+)$/.exec(key);
 							if (m) return app.patchConfig(m[1]!, raw);
-							const cm = /^cfg:child:(model|thinking|tools)$/.exec(key);
+							const cm = /^cfg:child:(model|thinking|tools|context|trustProject)$/.exec(key);
 							if (cm) return app.patchProjectChildConfig(projectRoot, cm[1]!, raw);
 							return `Unknown setting '${key}'.`;
 						},
@@ -1554,19 +1554,6 @@ export default function delegateExtension(pi: ExtensionAPI) {
 								const next = !app.panelConfig().progressReports.enabled;
 								const err = app.patchProgressReportsEnabled(next);
 								return err ? { kind: "error", message: err } : { kind: "updated", message: `Progress reports: ${next ? "on" : "off"}` };
-						}
-							if (key === "child-context-toggle") {
-								const current = app.projectChildConfig(projectRoot)?.context ?? "standard";
-								const next = current === "standard" ? "minimal" : "standard";
-								const err = app.patchProjectChildConfig(projectRoot, "context", next);
-								return err ? { kind: "error", message: err } : { kind: "updated", message: `Child context: ${next}` };
-							}
-							if (key === "child-trust-toggle") {
-								const projectTrust = app.projectChildConfig(projectRoot)?.trustProject;
-								const current = projectTrust ?? ctx.isProjectTrusted();
-								const next = !current;
-								const err = app.patchProjectChildConfig(projectRoot, "trustProject", String(next));
-								return err ? { kind: "error", message: err } : { kind: "updated", message: `Child trust: ${next ? "approved" : "declined"}` };
 							}
 							return { kind: "close", action: "advanced-done" };
 						},

@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.12.0]
+
+- Child context and child project trust became free-hand text inputs in the Advanced configuration panel (`cfg:child:context` / `cfg:child:trustProject`) instead of toggle rows that cycled between available values — matching the model/thinking/tools rows. Context accepts `standard | minimal`; trust accepts `true | false`; blank clears the pin.
+
 ## [0.11.0]
 
 - Child configuration finally visible and editable in the TUI: the Advanced configuration panel gains a "Child — project scope (.pi/delegate/config.json)" section (child model, thinking, tools; context toggle; project-trust toggle) and the dashboard gains a read-only "Child (project pins)" section (Model / Thinking / Tools / Context / Trust). Pins show `(inherited)`/`(role ceiling)`/`(parent)` when unset.

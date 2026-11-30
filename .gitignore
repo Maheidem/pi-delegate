@@ -19,3 +19,6 @@ dbg*.ts
 # local env
 .env
 .env.*
+
+# machine-local project overlay (delegate child config, settings)
+.pi/
