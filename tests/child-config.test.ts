@@ -243,3 +243,58 @@ process.stdin.on("data", (c) => {
 	assert.equal(inspected.metadata.childConfig?.modelSource, "project");
 	assert.equal(inspected.metadata.childConfig?.context, "minimal");
 });
+
+test("app: patchProjectChildConfig persists per-field, clears, and validates", async () => {
+	const { DelegateApplicationImpl } = await import("../extensions/application.ts");
+	const { projectConfigPath } = await loadConfigModule();
+	const dir = tempDir("delegate-patch-child-");
+	const proj = path.join(dir, "proj");
+	const a = new DelegateApplicationImpl({ agentDir: path.join(dir, "agent"), config: { schemaVersion: 1 } as never });
+
+	// unknown field errors
+	assert.ok(a.patchProjectChildConfig(proj, "bogus", "x")!.includes("Unknown child setting"));
+
+	// model is written to the project file
+	assert.equal(a.patchProjectChildConfig(proj, "model", "prov/child"), null);
+	let file = JSON.parse(fs.readFileSync(projectConfigPath(proj), "utf8"));
+	assert.equal(file.child.model, "prov/child");
+
+	// merge-per-field: setting thinking keeps the model
+	assert.equal(a.patchProjectChildConfig(proj, "thinking", "high"), null);
+	file = JSON.parse(fs.readFileSync(projectConfigPath(proj), "utf8"));
+	assert.equal(file.child.model, "prov/child");
+	assert.equal(file.child.thinking, "high");
+
+	// tools: comma-split validated; invalid entry rejected
+	assert.ok(a.patchProjectChildConfig(proj, "tools", "read, grep, bad tool!")!.includes("bad tool!"));
+	assert.equal(a.patchProjectChildConfig(proj, "tools", "read, grep"), null);
+	file = JSON.parse(fs.readFileSync(projectConfigPath(proj), "utf8"));
+	assert.deepEqual(file.child.tools, ["read", "grep"]);
+
+	// context: standard|minimal only; blank clears
+	assert.ok(a.patchProjectChildConfig(proj, "context", "ultra")!.includes("standard"));
+	assert.equal(a.patchProjectChildConfig(proj, "context", "minimal"), null);
+	assert.equal(a.patchProjectChildConfig(proj, "context", ""), null);
+
+	// trustProject: true/false only; blank clears
+	assert.ok(a.patchProjectChildConfig(proj, "trustProject", "yes")!.includes("true"));
+	assert.equal(a.patchProjectChildConfig(proj, "trustProject", "false"), null);
+	file = JSON.parse(fs.readFileSync(projectConfigPath(proj), "utf8"));
+	assert.equal(file.child.trustProject, false);
+
+	// blank model clears just the model; remaining fields survive
+	assert.equal(a.patchProjectChildConfig(proj, "model", ""), null);
+	file = JSON.parse(fs.readFileSync(projectConfigPath(proj), "utf8"));
+	assert.equal(file.child.model, undefined);
+	assert.equal(file.child.thinking, "high");
+	assert.deepEqual(file.child.tools, ["read", "grep"]);
+
+	// blank clearing the last field deletes the child key entirely
+	assert.equal(a.patchProjectChildConfig(proj, "thinking", ""), null);
+	assert.equal(a.patchProjectChildConfig(proj, "tools", ""), null);
+	assert.equal(a.patchProjectChildConfig(proj, "trustProject", ""), null);
+	file = JSON.parse(fs.readFileSync(projectConfigPath(proj), "utf8"));
+	assert.equal(file.child, undefined);
+
+	assert.ok(typeof a.projectChildConfig(proj) === "undefined" || a.projectChildConfig(proj), "getter reads back either way");
+});

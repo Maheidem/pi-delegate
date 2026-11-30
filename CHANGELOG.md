@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.11.0]
+
+- Child configuration finally visible and editable in the TUI: the Advanced configuration panel gains a "Child — project scope (.pi/delegate/config.json)" section (child model, thinking, tools; context toggle; project-trust toggle) and the dashboard gains a read-only "Child (project pins)" section (Model / Thinking / Tools / Context / Trust). Pins show `(inherited)`/`(role ceiling)`/`(parent)` when unset.
+- Fixed a real persistence bug: `saveProjectConfig` dropped the `child` key silently (not in its known-key set), so project-level child config could never be written through the app. It is now written, with per-field merge semantics.
+- New `application.ts` surface: `projectChildConfig(projectRoot)` getter (validated) and `patchProjectChildConfig(projectRoot, field, rawValue)` (merge-per-field; blank clears the field; validated — model/thinking ≤128 chars, tools comma-split identifier-ish, context standard|minimal, trustProject true|false).
+- Visual evidence is now mandatory for UI changes (AGENTS.md): one screen capture of a terminal running the extension within pi per new option before acceptance. Evidence for this release lives in `.planning/evidence/capture/` (gitignored).
+
 ## [0.10.0]
 
 - Standard project context for children: default child args no longer pass `--no-skills`/`--no-prompt-templates`/`--no-themes` (only `child.context: "minimal"` re-disables them). Children now see the same skills, prompt templates and themes as the main session.

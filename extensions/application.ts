@@ -35,13 +35,14 @@ import type {
 	SessionEntryLike,
 	BackgroundRunHandle,
 	ChildLiveState,
+	ChildConfig,
 	ResolvedChildConfig,
 	RunState,
 	RunTerminalState,
 } from "./types.ts";
 import { FeedRing, type FeedEvent } from "./transcript-feed.ts";
 import { decodeTranscriptRecord, isTerminalRunState } from "./types.ts";
-import { applyProjectOverlay, clampConfigField, formatDuration, normalizeConfig, parseDuration, projectConfigPath, resolveChildConfig, resolveRunTimeouts, saveConfig, saveProjectConfig, type DelegateConfigV1 } from "./config.ts";
+import { applyProjectOverlay, clampConfigField, formatDuration, normalizeConfig, parseDuration, projectConfigPath, resolveChildConfig, resolveRunTimeouts, saveConfig, saveProjectConfig, validateChildConfig, type DelegateConfigV1 } from "./config.ts";
 import { EMPTY_USAGE } from "./types.ts";
 import { isRoleName, resolveRole, rolePromptExists, DELEGATE_ROLES } from "./roles.ts";
 import type { DelegateRole } from "./types.ts";
@@ -169,6 +170,73 @@ export class DelegateApplicationImpl implements DelegateApplication {
 		if (clamped === null) return `Unknown setting '${key}'.`;
 		try {
 			saveProjectConfig(projectRoot, { [key]: clamped } as Partial<DelegateConfigV1>);
+			return null;
+		} catch (error) {
+			return `Save failed: ${(error as Error).message}`;
+		}
+	}
+
+	/** The project overlay's child config (validated), or undefined when absent/invalid. */
+	projectChildConfig(projectRoot: string): ChildConfig | undefined {
+		if (!projectRoot) return undefined;
+		let raw: unknown;
+		try {
+			raw = JSON.parse(fs.readFileSync(projectConfigPath(projectRoot), "utf8"));
+		} catch {
+			return undefined;
+		}
+		if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+		const diagnostics: string[] = [];
+		return validateChildConfig((raw as Record<string, unknown>).child, diagnostics);
+	}
+
+	/**
+	 * Live-edit one field of the PROJECT-level child config
+	 * (`<root>/.pi/delegate/config.json` → `child.*`). Merge semantics: only
+	 * the given field changes. Blank input clears the field. Returns an
+	 * error string or null.
+	 */
+	patchProjectChildConfig(projectRoot: string, field: string, rawValue: string): string | null {
+		if (!projectRoot) return "No project root available.";
+		const pPath = projectConfigPath(projectRoot);
+		let project: Record<string, unknown> = {};
+		try {
+			const raw = JSON.parse(fs.readFileSync(pPath, "utf8"));
+			if (raw && typeof raw === "object" && !Array.isArray(raw)) project = raw as Record<string, unknown>;
+		} catch {
+			// missing or corrupt file: start from a fresh object (saveProjectConfig
+			// preserves corrupt files as evidence before overwriting).
+		}
+		const existing = (project.child && typeof project.child === "object" && !Array.isArray(project.child) ? project.child : {}) as Record<string, unknown>;
+		const next: Record<string, unknown> = { ...existing };
+		const raw = (rawValue ?? "").trim();
+		const known = new Set(["model", "thinking", "tools", "context", "trustProject"]);
+		if (!known.has(field)) return `Unknown child setting '${field}'. Use: model, thinking, tools, context, trustProject.`;
+		if (field === "model" || field === "thinking") {
+			if (!raw) delete next[field];
+			else if (raw.length > 128) return `${field} must be ≤ 128 characters.`;
+			else next[field] = raw;
+		} else if (field === "tools") {
+			if (!raw) delete next.tools;
+			else {
+				const tools = raw.split(",").map((t) => t.trim()).filter(Boolean);
+				const bad = tools.find((t) => !/^[A-Za-z0-9_.:-]+$/.test(t));
+				if (bad) return `tools: '${bad}' is not a valid tool name (letters, numbers, . _ - : only).`;
+				next.tools = tools;
+			}
+		} else if (field === "context") {
+			if (!raw) delete next.context;
+			else if (raw === "standard" || raw === "minimal") next.context = raw;
+			else return `context must be "standard" or "minimal".`;
+		} else if (field === "trustProject") {
+			if (!raw) delete next.trustProject;
+			else if (raw === "true" || raw === "false") next.trustProject = raw === "true";
+			else return `trustProject must be "true" or "false".`;
+		}
+		if (Object.keys(next).length === 0) delete project.child;
+		else project.child = next;
+		try {
+			saveProjectConfig(projectRoot, { child: project.child as ChildConfig | undefined } as Record<string, unknown> as Partial<DelegateConfigV1>);
 			return null;
 		} catch (error) {
 			return `Save failed: ${(error as Error).message}`;

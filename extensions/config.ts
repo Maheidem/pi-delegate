@@ -530,6 +530,7 @@ export function saveProjectConfig(projectRoot: string, fields: Partial<DelegateC
 		}
 	}
 	const known = new Set<string>(Object.keys(DEFAULT_DELEGATE_CONFIG));
+	known.add("child");
 	for (const [key, value] of Object.entries(fields)) {
 		if (known.has(key)) existing[key] = value;
 	}

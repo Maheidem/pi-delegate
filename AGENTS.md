@@ -12,6 +12,9 @@ It follows the pi extension standard of the `pi-extension-builder` skill.
 - Keep the role prompts in `roles/`. `extensions/roles.ts` reads them one level above `extensions/`.
 - Put all tests in `tests/`. `npm test` runs `tests/run.mjs` and never starts a live pi. `npm run test:e2e` (`tests/e2e.mjs`) starts real pi sessions and makes model calls.
 - Keep `.planning/` out of git.
+- Visual evidence is mandatory. Any change that adds or alters a TUI/UI option must be
+  backed by a screen capture of a terminal running the extension within pi — one capture
+  per new option — before it is accepted. `npm test` or green output is not evidence.
 
 ## Release steps
 

@@ -1511,6 +1511,17 @@ export default function delegateExtension(pi: ExtensionAPI) {
 				{ key: "info:retention", label: "Retention", value: `${c.maxRuns} runs · ${c.maxRunAgeDays}d`, kind: "info" },
 			];
 		};
+		const buildChildRows = (): PanelRow[] => {
+			const child = app.projectChildConfig(projectRoot);
+			const effectiveTrust = child?.trustProject ?? ctx.isProjectTrusted();
+			return [
+				{ key: "cfg:child:model", label: "Child model", value: child?.model ?? "(inherited)", rawValue: child?.model ?? "", kind: "input", inputHint: "provider/model e.g. local-mac/Qwen3.8-27B — blank clears" },
+				{ key: "cfg:child:thinking", label: "Child thinking", value: child?.thinking ?? "(inherited)", rawValue: child?.thinking ?? "", kind: "input", inputHint: "e.g. minimal / high — blank clears" },
+				{ key: "cfg:child:tools", label: "Child tools", value: child?.tools ? (child.tools.length ? child.tools.join(", ") : "(none - handoff only)") : "(role ceiling)", rawValue: child?.tools ? child.tools.join(", ") : "", kind: "input", inputHint: "comma-separated allowlist — blank = role ceiling" },
+				{ key: "child-context-toggle", label: "Child context", value: child?.context ?? "standard", kind: "action" },
+				{ key: "child-trust-toggle", label: "Child project trust", value: child?.trustProject === undefined ? `(parent: ${effectiveTrust ? "approved" : "declined"})` : (child.trustProject ? "approved" : "declined"), kind: "action" },
+			];
+		};
 		try {
 			await ctx.ui.custom(
 				(tui, theme, keybindings, done) =>
@@ -1520,13 +1531,15 @@ export default function delegateExtension(pi: ExtensionAPI) {
 						initialKey: "cfg:user:queueLimit",
 						snapshot: () => ({
 							title: "Advanced configuration",
-							summaryLines: ["User-wide · ~/.pi/agent/delegate/config.json", "Esc or any action returns to Delegation"],
-							sections: [{ title: "Knobs", rows: buildRows() }],
+							summaryLines: ["User-wide: ~/.pi/agent/delegate/config.json · Child: project overlay (.pi/delegate/config.json)", "Esc or any action returns to Delegation"],
+							sections: [{ title: "Knobs", rows: buildRows() }, { title: "Child — project scope (.pi/delegate/config.json)", rows: buildChildRows() }],
 						}),
 						apply: (key: string, raw: string): string | null => {
 							const m = /^cfg:user:([A-Za-z0-9]+)$/.exec(key);
-							if (!m) return `Unknown setting '${key}'.`;
-							return app.patchConfig(m[1]!, raw);
+							if (m) return app.patchConfig(m[1]!, raw);
+							const cm = /^cfg:child:(model|thinking|tools)$/.exec(key);
+							if (cm) return app.patchProjectChildConfig(projectRoot, cm[1]!, raw);
+							return `Unknown setting '${key}'.`;
 						},
 						activate: (key): PanelActionResult => {
 							// R22: the execution-default toggle cycles background ⇄ foreground
@@ -1542,6 +1555,19 @@ export default function delegateExtension(pi: ExtensionAPI) {
 								const err = app.patchProgressReportsEnabled(next);
 								return err ? { kind: "error", message: err } : { kind: "updated", message: `Progress reports: ${next ? "on" : "off"}` };
 						}
+							if (key === "child-context-toggle") {
+								const current = app.projectChildConfig(projectRoot)?.context ?? "standard";
+								const next = current === "standard" ? "minimal" : "standard";
+								const err = app.patchProjectChildConfig(projectRoot, "context", next);
+								return err ? { kind: "error", message: err } : { kind: "updated", message: `Child context: ${next}` };
+							}
+							if (key === "child-trust-toggle") {
+								const projectTrust = app.projectChildConfig(projectRoot)?.trustProject;
+								const current = projectTrust ?? ctx.isProjectTrusted();
+								const next = !current;
+								const err = app.patchProjectChildConfig(projectRoot, "trustProject", String(next));
+								return err ? { kind: "error", message: err } : { kind: "updated", message: `Child trust: ${next ? "approved" : "declined"}` };
+							}
 							return { kind: "close", action: "advanced-done" };
 						},
 						requestRender: () => tui.requestRender(),
@@ -1643,6 +1669,18 @@ export default function delegateExtension(pi: ExtensionAPI) {
 				{ key: "configure-advanced", label: "Configure advanced…", value: "›", kind: "action" },
 				{ key: "doctor", label: "Doctor", value: "", kind: "action" },
 				{ key: "paths", label: "Paths", value: "", kind: "action" },
+			],
+		});
+
+		const child = projectRoot ? app.projectChildConfig(projectRoot) : undefined;
+		sections.push({
+			title: "Child (project pins)",
+			rows: [
+				{ key: "child-model", label: "Model", value: child?.model ?? "(inherited)", kind: "info" },
+				{ key: "child-thinking", label: "Thinking", value: child?.thinking ?? "(inherited)", kind: "info" },
+				{ key: "child-tools", label: "Tools", value: child?.tools ? (child.tools.length ? child.tools.join(", ") : "(none — handoff only)") : "(role ceiling)", kind: "info" },
+				{ key: "child-context", label: "Context", value: child?.context ?? "standard", kind: "info" },
+				{ key: "child-trust", label: "Trust", value: child?.trustProject === undefined ? "(parent)" : child.trustProject ? "approved" : "declined", kind: "info" },
 			],
 		});
 
