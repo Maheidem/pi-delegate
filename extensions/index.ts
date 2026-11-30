@@ -26,7 +26,7 @@ import { COMMAND_NAME } from "./metadata.ts";
 import * as fsSync from "node:fs";
 import { delegateVersion } from "./version.ts";
 import { HandoffToolParams, validateHandoffSubmission, type HandoffSubmission } from "./handoff.ts";
-import { CHILD_NOTE_TYPE, CHILD_QUESTION_TYPE, registerAskParentTool } from "./ask.ts";
+import { CHILD_NOTE_TYPE, CHILD_QUESTION_TYPE, registerAskParentTool, resolveAskEnv } from "./ask.ts";
 import { parseDelegateCommand, delegateCompletions, type DelegateIntent } from "./commands.ts";
 import { DELEGATE_ROLES, isRoleName, resolveRole } from "./roles.ts";
 import { STRICT_OVERLAY, STRICT_ACTIVE_TOOLS, syncStrictToolSet, resetBlockedCounters } from "./mode.ts";
@@ -201,13 +201,22 @@ export default function delegateExtension(pi: ExtensionAPI) {
 		// R17/R18: background children get the ask_parent channel (a
 		// foreground child asking would deadlock the parent turn by
 		// construction — enforced here at registration, not by prompt).
-		const askDir = process.env.PI_DELEGATE_ASK_DIR;
-		if (askDir) {
-			registerAskParentTool(pi, {
-				askDir,
-				timeoutMs: Number(process.env.PI_DELEGATE_ASK_TIMEOUT_MS) > 0 ? Number(process.env.PI_DELEGATE_ASK_TIMEOUT_MS) : 600_000,
-				maxQuestions: Number(process.env.PI_DELEGATE_ASK_MAX) > 0 ? Number(process.env.PI_DELEGATE_ASK_MAX) : 5,
-			});
+		const askAgentDir = process.env.PI_DELEGATE_AGENT_DIR || getAgentDir();
+		const ask = resolveAskEnv(
+			{
+				askDir: process.env.PI_DELEGATE_ASK_DIR,
+				timeoutMs: process.env.PI_DELEGATE_ASK_TIMEOUT_MS,
+				maxQuestions: process.env.PI_DELEGATE_ASK_MAX,
+			},
+			askAgentDir,
+		);
+		if (ask) {
+			try {
+				fsSync.mkdirSync(ask.askDir, { recursive: true, mode: 0o700 });
+			} catch {
+				// read-only/unwritable ask dir — fail closed below.
+			}
+			registerAskParentTool(pi, ask);
 		}
 		return;
 	}

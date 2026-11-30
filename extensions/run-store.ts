@@ -22,6 +22,16 @@ import type {
 import { EMPTY_USAGE, isTerminalRunState } from "./types.ts";
 import { atomicWriteJson } from "./config.ts";
 
+/** Debug-gated, secret-free diagnostic for non-fatal store failures. */
+export function logStoreError(operation: string, error: unknown): void {
+	if (process.env.PI_DELEGATE_DEBUG !== "1" && process.env.PI_DELEGATE_DEBUG !== "true") return;
+	try {
+		console.error(`[delegate] run-store: ${operation}: ${(error as Error)?.message ?? String(error)}`);
+	} catch {
+		// never throw from a diagnostic path
+	}
+}
+
 export function makeRunId(now: Date = new Date()): string {
 	// del_<UTC-basic-timestamp>_<8-random-hex>, e.g. del_20260901T143022Z_a1b2c3d4
 	const stamp = now.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}Z$/, "Z");
@@ -55,8 +65,9 @@ function ensurePrivateDir(dir: string): void {
 	// mkdir mode does not re-tighten existing directories; enforce 0700.
 	try {
 		fs.chmodSync(dir, 0o700);
-	} catch {
+	} catch (error) {
 		// best effort on platforms without POSIX chmod semantics
+		logStoreError("ensurePrivateDir chmod", error);
 	}
 }
 
@@ -197,7 +208,8 @@ export function readRunMetadata(agentDir: string, runId: string): RunMetadataV1 
 	const paths = runPaths(agentDir, runId);
 	try {
 		return JSON.parse(fs.readFileSync(paths.metadataPath, "utf8")) as RunMetadataV1;
-	} catch {
+	} catch (error) {
+		logStoreError("readRunMetadata", error);
 		return null;
 	}
 }
@@ -222,7 +234,8 @@ export function listRuns(agentDir: string, limit = 50): RunSummary[] {
 	let names: string[];
 	try {
 		names = fs.readdirSync(p.runsDir);
-	} catch {
+	} catch (error) {
+		logStoreError("listRuns readdir", error);
 		return [];
 	}
 	const summaries: RunSummary[] = [];
@@ -239,7 +252,8 @@ export function listRuns(agentDir: string, limit = 50): RunSummary[] {
 			let mtimeMs = 0;
 			try {
 				mtimeMs = fs.statSync(path.join(p.runsDir, name)).mtimeMs;
-			} catch {
+			} catch (error) {
+				logStoreError("listRuns stat", error);
 				mtimeMs = 0;
 			}
 			summaries.push({
@@ -257,8 +271,9 @@ export function listRuns(agentDir: string, limit = 50): RunSummary[] {
 				...(meta.background ? { background: true } : {}),
 				...(meta.description ? { description: meta.description } : {}),
 			});
-		} catch {
+		} catch (error) {
 			// unreadable metadata: leave alone; retention will not touch it
+			logStoreError("listRuns metadata", error);
 		}
 	}
 	summaries.sort((a, b) => b.mtimeMs - a.mtimeMs || (b.createdAt > a.createdAt ? 1 : -1));
@@ -294,7 +309,8 @@ export function pidCommandLine(pid: number): string | null {
 				.replace(/\0+/g, " ")
 				.trim();
 			return text.length > 0 ? text : null;
-		} catch {
+		} catch (error) {
+			logStoreError("pidCommandLine /proc", error);
 			return null;
 		}
 	}
@@ -306,7 +322,8 @@ export function pidCommandLine(pid: number): string | null {
 		if (out.error || out.status !== 0) return null;
 		const text = (out.stdout ?? "").trim();
 		return text.length > 0 ? text : null;
-	} catch {
+	} catch (error) {
+		logStoreError("pidCommandLine ps", error);
 		return null;
 	}
 }
@@ -367,8 +384,9 @@ export function markOrphanedRuns(agentDir: string): string[] {
 				}));
 				if (next.state === "crashed") touched.push(summary.runId);
 			}
-		} catch {
+		} catch (error) {
 			// skip
+			logStoreError("markOrphanedRuns", error);
 		}
 	}
 	return touched;
@@ -393,6 +411,7 @@ export function enforceRetention(
 	try {
 		all = listRuns(agentDir, 10_000);
 	} catch (error) {
+		logStoreError("enforceRetention listRuns", error);
 		return { removed: 0, warnings: [`E_STORE: could not list runs: ${(error as Error).message}`] };
 	}
 
@@ -423,6 +442,7 @@ export function enforceRetention(
 			}
 			removed += 1;
 		} catch (error) {
+			logStoreError("enforceRetention remove", error);
 			warnings.push(
 				`E_STORE: retention could not remove ${candidate.runId}: ${(error as Error).message}`,
 			);

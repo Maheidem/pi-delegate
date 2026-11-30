@@ -1000,3 +1000,26 @@ test("R22 grammar: /delegate fg mirrors bg (role optional, explicit foreground)"
 	const c = parseDelegateCommand("bg fix the flaky test");
 	if (c.kind === "bg") assert.equal(c.task, "fix the flaky test");
 });
+
+test("config: nested diagnostics recorded for invalid/non-finite nested keys", () => {
+	const { config, diagnostics } = normalizeConfig({
+		progressReports: { enabled: "yes", minToolMs: "abc", maxPerRun: {}, bogus: 1 },
+		askParent: { enabled: 42, timeoutMs: NaN, maxPerRun: "x" },
+	});
+	assert.equal(config.progressReports.enabled, true, "invalid enabled keeps default");
+	assert.equal(config.progressReports.minToolMs, 60_000, "invalid minToolMs keeps default");
+	assert.equal(config.askParent.enabled, true);
+	assert.equal(config.askParent.timeoutMs, 600_000);
+	assert.equal(config.askParent.maxPerRun, 5);
+	for (const key of ["progressReports.enabled", "progressReports.minToolMs", "progressReports.bogus", "askParent.enabled", "askParent.timeoutMs", "askParent.maxPerRun"]) {
+		assert.ok(diagnostics.some((d) => d.startsWith(key)), `expected diagnostic for ${key}, got: ${diagnostics.join(" | ")}`);
+	}
+});
+
+test("config: nested invalid-object values are diagnosed and ignored", () => {
+	const { config, diagnostics } = normalizeConfig({ progressReports: "nope", askParent: [] });
+	assert.equal(config.progressReports.enabled, true);
+	assert.equal(config.askParent.maxPerRun, 5);
+	assert.ok(diagnostics.some((d) => d.startsWith("progressReports:")));
+	assert.ok(diagnostics.some((d) => d.startsWith("askParent:")));
+});

@@ -749,3 +749,64 @@ process.stdin.on("data", (c) => {
 	assert.ok((meta.errorMessage ?? "").includes("free-text handoff accepted"), "fallback note");
 	assert.ok(Date.now() - started < 15_000, "finalized by the enforcement deadline, not the hard cap");
 });
+
+test("buildChildEnv: strict allowlist — canary never leaks, required vars present", async () => {
+	const { buildChildEnv } = await import("../extensions/runner.ts");
+	const canary = "PI_DELEGATE_TEST_DO_NOT_LEAK_" + Date.now();
+	const original = process.env[canary];
+	process.env[canary] = "secret-canary-value";
+	try {
+		const req = {
+			role: { name: "general" } as never,
+			task: "x",
+			runId: "del_x",
+			parentModel: "test/model",
+			cwd: "/tmp",
+			projectTrusted: false,
+			registeredTools: [],
+			background: true,
+			askDir: "/tmp/ask",
+			askTimeoutMs: 60_000,
+			askMaxQuestions: 5,
+		};
+		const env = buildChildEnv(req as never, true);
+		assert.equal(env[canary], undefined, "canary env var must not leak");
+		assert.ok(env.PATH, "PATH present");
+		assert.equal(env.PI_DELEGATE_CHILD, "1");
+		assert.equal(env.PI_DELEGATE_RUN_ID, "del_x");
+		assert.equal(env.PI_DELEGATE_ASK_DIR, "/tmp/ask");
+		assert.equal(env.PI_DELEGATE_ASK_TIMEOUT_MS, "60000");
+		assert.equal(env.PI_DELEGATE_ASK_MAX, "5");
+		assert.equal(env.PI_DELEGATE_BACKGROUND, "1");
+		// no inherited junk keys
+		for (const key of Object.keys(env)) {
+			if (key.startsWith("PI_DELEGATE_")) continue;
+			assert.ok(
+				key === "PATH" || key === "HOME" || key === "TMPDIR" || key === "TERM" || key === "USER" ||
+					key === "LANG" || key.startsWith("LC_") || key.startsWith("XDG_"),
+				`unexpected key ${key}`,
+			);
+		}
+	} finally {
+		if (original === undefined) delete process.env[canary];
+		else process.env[canary] = original;
+	}
+});
+
+test("buildChildEnv: no ask vars when ask channel disabled", async () => {
+	const { buildChildEnv } = await import("../extensions/runner.ts");
+	const req = {
+		task: "x", runId: "del_y", parentModel: "test/model", cwd: "/tmp",
+		projectTrusted: false, registeredTools: [], role: { name: "general" } as never,
+	};
+	const env = buildChildEnv(req as never, false);
+	assert.equal(env.PI_DELEGATE_ASK_DIR, undefined);
+	assert.equal(env.PI_DELEGATE_BACKGROUND, undefined);
+	assert.equal(env.PI_DELEGATE_CHILD, "1");
+});
+
+test("runner source: safety timers are never unref'd (only progress heartbeat)", () => {
+	const src = fs.readFileSync(new URL("../extensions/runner.ts", import.meta.url), "utf8");
+	const unrefLines = src.split("\n").filter((l) => l.includes(".unref()"));
+	assert.deepEqual(unrefLines.map((l) => l.trim()), ["this.progressTimer.unref();"]);
+});

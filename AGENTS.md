@@ -18,8 +18,8 @@ It follows the pi extension standard of the `pi-extension-builder` skill.
 1. Run `npm run typecheck` and `npm test`.
 2. Run `npm version <minor|patch> --no-git-tag-version` and add a `## [x.y.z]` section to `CHANGELOG.md`.
 3. Commit, then tag `vX.Y.Z`.
-4. The owner pushes and runs `npm publish` with the OTP.
-5. The owner runs `pi install npm:@maheidem/pi-delegate@<x.y.z>` and checks the version of the store copy.
+4. After the owner explicitly says to release, commit, push, and run `npm publish` (including the OTP step — the owner provides or approves the OTP).
+5. After the publish succeeds, run `pi install npm:@maheidem/pi-delegate@<x.y.z>` and check the version of the store copy.
 
 ## Domain facts
 
@@ -30,6 +30,6 @@ It follows the pi extension standard of the `pi-extension-builder` skill.
 - `npm run test:e2e` needs a working default model (local oMLX). `E2E_SCENARIOS=D,F` selects a subset.
   - The harness removes `npm:@maheidem/pi-delegate` from its isolated copy of the agent settings. Thus the source under test is the only delegate copy that loads.
   - The harness copies the package, with `node_modules/@maheidem/pi-panel-kit`, into a temporary workspace.
-- The `model` field of a delegate receipt is NOT proof of the child model. `extensions/run-store.ts:95` stores `model: request.parentModel` always. A pinned child still records the PARENT model (`mac-m3/qwen3.8-flash@adaptive` appeared while the children ran `local-mac/Qwen3.8-27B`).
+- The `model` field of a delegate receipt is NOT proof of the child model. `extensions/run-store.ts:106` stores `model: request.parentModel` always. A pinned child still records the PARENT model (`mac-m3/qwen3.8-flash@adaptive` appeared while the children ran `local-mac/Qwen3.8-27B`).
   - Use `lsof -nP -a -p <pid> -i` for the truth. The oMLX peer shows local (`127.0.0.1:8123` = Qwen3.8-27B) or remote (`10.0.0.2:8123` = qwen3.8-flash).
   - macOS `lsof` needs `-a` to AND `-p` with `-i`. It does not show the argv of a child.

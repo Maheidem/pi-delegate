@@ -2,7 +2,11 @@
  * delegate — child process + RPC lifecycle for one foreground run.
  *
  * Owns exactly one child `pi` process per run (FR-007, POL-007): owned,
- * tracked, killable; never detached or unref'd. The task travels over RPC
+ * tracked, killable; never detached. Safety timers (hard, inactivity,
+ * handoffSettle, killEscalate, handoffGrace, handoffEnforce) are NOT unref'd
+ * so they can always fire before exit; only the progress heartbeat
+ * (background runs) is unref'd — it is the sole detached timer and may never
+ * keep the process alive on its own. The task travels over RPC
  * stdin, never argv (POL-004). The full stdout capture and stderr stay on
  * disk; only a bounded handoff + diagnostics return to the caller
  * (FR-013/FR-014).
@@ -142,6 +146,35 @@ export interface RunnerSpawnRequest {
 	askMaxQuestions?: number;
 }
 
+/**
+ * Explicit env allowlist for the untrusted child: only PATH, HOME, TMPDIR,
+ * LANG/LC_*, TERM, USER (plus XDG_*) and the PI_DELEGATE_* contract vars.
+ * Everything else the parent has (API keys, tokens, cloud creds) is dropped.
+ */
+export function buildChildEnv(req: RunnerSpawnRequest, askEnabled: boolean): NodeJS.ProcessEnv {
+	const env: NodeJS.ProcessEnv = {};
+	for (const [key, value] of Object.entries(process.env)) {
+		if (value === undefined) continue;
+		if (
+			key === "PATH" || key === "HOME" || key === "TMPDIR" || key === "TERM" || key === "USER" ||
+			key === "LANG" || key.startsWith("LC_") || key.startsWith("XDG_")
+		) {
+			env[key] = value;
+		}
+	}
+	env.PATH = env.PATH ?? "/usr/local/bin:/usr/bin:/bin";
+	env.PI_DELEGATE_CHILD = "1";
+	env.PI_DELEGATE_RUN_ID = req.runId;
+	env.PI_DELEGATE_PARENT_PID = String(process.pid);
+	if (askEnabled) {
+		env.PI_DELEGATE_BACKGROUND = "1";
+		env.PI_DELEGATE_ASK_DIR = req.askDir;
+		env.PI_DELEGATE_ASK_TIMEOUT_MS = String(req.askTimeoutMs);
+		env.PI_DELEGATE_ASK_MAX = String(req.askMaxQuestions ?? 5);
+	}
+	return env;
+}
+
 export function buildChildArgs(
 	req: RunnerSpawnRequest,
 	role: DelegateRole,
@@ -168,20 +201,7 @@ export function buildChildArgs(
 	args.push("--no-skills", "--no-prompt-templates", "--no-themes");
 	args.push("--append-system-prompt", role.promptPath);
 	args.push(req.projectTrusted ? "--approve" : "--no-approve");
-	const env: NodeJS.ProcessEnv = {
-		...process.env,
-		PI_DELEGATE_CHILD: "1",
-		PI_DELEGATE_RUN_ID: req.runId,
-		PI_DELEGATE_PARENT_PID: String(process.pid),
-		...(askEnabled
-			? {
-				PI_DELEGATE_BACKGROUND: "1",
-				PI_DELEGATE_ASK_DIR: req.askDir,
-				PI_DELEGATE_ASK_TIMEOUT_MS: String(req.askTimeoutMs),
-				PI_DELEGATE_ASK_MAX: String(req.askMaxQuestions ?? 5),
-			}
-			: {}),
-	};
+	const env = buildChildEnv(req, askEnabled);
 	return { args, env, promptId: `delegate:${req.runId}:prompt` };
 }
 
@@ -475,7 +495,6 @@ export class DelegateRunner {
 		// Timers: inactivity (reset by activity) + hard (from spawn).
 		this.armInactivity();
 		this.hardTimer = setTimeout(() => this.cancel("timed_out_hard"), this.cfg.hardTimeoutMs);
-		this.hardTimer.unref();
 
 		// R23: progress-report heartbeat (background runs only — the hook is
 		// wired solely by the background spawn path).
@@ -546,7 +565,6 @@ export class DelegateRunner {
 			? this.cfg.stuckToolTimeoutMs ?? this.cfg.hardTimeoutMs
 			: this.cfg.inactivityTimeoutMs;
 		this.inactivityTimer = setTimeout(() => this.cancel("timed_out_idle"), budget);
-		this.inactivityTimer.unref();
 	}
 
 	private handleRecord(record: RpcRecord): void {
@@ -855,7 +873,6 @@ export class DelegateRunner {
 			this.handoffPhase = "none";
 			this.startKillEscalation(0);
 		}, stepMs);
-		this.handoffSettleTimer.unref();
 	}
 
 	/** SIGTERM → killGrace → SIGKILL escalation (one shared implementation). */
@@ -877,7 +894,6 @@ export class DelegateRunner {
 				}
 			}, this.cfg.killGraceMs);
 		}, delayMs);
-		this.killEscalateTimer.unref();
 	}
 
 	/** R2: the child settled after our abort — offer it the handoff prompt. */
@@ -902,7 +918,6 @@ export class DelegateRunner {
 				if (this.cancelRequested) this.finish(this.cancelRequested, undefined, this.partialHandoffExtra());
 			}
 		}, grace);
-		this.handoffGraceTimer.unref();
 	}
 
 	/** R2: build the partial-handoff `extra`. The structured submission
@@ -1008,8 +1023,7 @@ export class DelegateRunner {
 					this.handoffPhase = "none";
 					this.finalizeFreeTextFallback();
 				}, this.cfg.handoffEnforceTimeoutMs ?? 60_000);
-				this.handoffEnforceTimer.unref();
-				return; // wait for the enforcement turn to settle
+					return; // wait for the enforcement turn to settle
 			}
 		}
 		if (!final || !final.text.trim()) {

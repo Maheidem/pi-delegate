@@ -118,7 +118,8 @@ const MAX_VALUES: Partial<Record<keyof DelegateConfigV1, number>> = {
  */
 export function normalizeConfig(
 	raw: unknown,
-): { config: DelegateConfigV1; unknownKeys: string[] } {
+): { config: DelegateConfigV1; unknownKeys: string[]; diagnostics: string[] } {
+	const diagnostics: string[] = [];
 	const base: DelegateConfigV1 = {
 		...DEFAULT_DELEGATE_CONFIG,
 		// nested blocks are shared references in the default — copy so a
@@ -149,16 +150,16 @@ export function normalizeConfig(
 				extras[key] = record[key];
 				continue;
 			}
-			applyKnownField(base, key, record[key]);
+			applyKnownField(base, key, record[key], diagnostics);
 		}
 	} else if (raw !== undefined && raw !== null) {
 		throw new Error("config must be a JSON object");
 	}
 
-	return { config: base, unknownKeys };
+	return { config: base, unknownKeys, diagnostics };
 }
 
-function applyKnownField(config: DelegateConfigV1, key: string, value: unknown): void {
+function applyKnownField(config: DelegateConfigV1, key: string, value: unknown, diagnostics: string[] = []): void {
 	if (key === "schemaVersion") return;
 	if (key === "defaultRole") {
 		if ((ROLE_NAMES as readonly string[]).includes(String(value))) {
@@ -175,32 +176,66 @@ function applyKnownField(config: DelegateConfigV1, key: string, value: unknown):
 		return;
 	}
 	if (key === "progressReports") {
-		if (!value || typeof value !== "object" || Array.isArray(value)) return;
+		if (!value || typeof value !== "object" || Array.isArray(value)) {
+			diagnostics.push("progressReports: expected an object, ignored");
+			return;
+		}
 		const raw = value as Record<string, unknown>;
-		if (typeof raw.enabled === "boolean") config.progressReports.enabled = raw.enabled;
-		if (Number.isFinite(Number(raw.minToolMs))) {
-			config.progressReports.minToolMs = Math.min(3_600_000, Math.max(5_000, Number(raw.minToolMs)));
+		if ("enabled" in raw) {
+			if (typeof raw.enabled === "boolean") config.progressReports.enabled = raw.enabled;
+			else diagnostics.push("progressReports.enabled: not a boolean, ignored");
 		}
-		if (Number.isFinite(Number(raw.intervalMs))) {
-			config.progressReports.intervalMs = Math.min(3_600_000, Math.max(60_000, Number(raw.intervalMs)));
+		if ("minToolMs" in raw) {
+			const n = Number(raw.minToolMs);
+			if (Number.isFinite(n)) config.progressReports.minToolMs = Math.min(3_600_000, Math.max(5_000, n));
+			else diagnostics.push("progressReports.minToolMs: not a finite number, ignored");
 		}
-		if (Number.isFinite(Number(raw.minGapMs))) {
-			config.progressReports.minGapMs = Math.min(1_800_000, Math.max(30_000, Number(raw.minGapMs)));
+		if ("intervalMs" in raw) {
+			const n = Number(raw.intervalMs);
+			if (Number.isFinite(n)) config.progressReports.intervalMs = Math.min(3_600_000, Math.max(60_000, n));
+			else diagnostics.push("progressReports.intervalMs: not a finite number, ignored");
 		}
-		if (Number.isFinite(Number(raw.maxPerRun))) {
-			config.progressReports.maxPerRun = Math.min(20, Math.max(1, Math.trunc(Number(raw.maxPerRun))));
+		if ("minGapMs" in raw) {
+			const n = Number(raw.minGapMs);
+			if (Number.isFinite(n)) config.progressReports.minGapMs = Math.min(1_800_000, Math.max(30_000, n));
+			else diagnostics.push("progressReports.minGapMs: not a finite number, ignored");
+		}
+		if ("maxPerRun" in raw) {
+			const n = Number(raw.maxPerRun);
+			if (Number.isFinite(n)) config.progressReports.maxPerRun = Math.min(20, Math.max(1, Math.trunc(n)));
+			else diagnostics.push("progressReports.maxPerRun: not a finite number, ignored");
+		}
+		for (const k of Object.keys(raw)) {
+			if (!["enabled","minToolMs","intervalMs","minGapMs","maxPerRun"].includes(k)) {
+				diagnostics.push(`progressReports.${k}: unknown nested key, ignored`);
+			}
 		}
 		return;
 	}
 	if (key === "askParent") {
-		if (!value || typeof value !== "object" || Array.isArray(value)) return;
-		const raw = value as Record<string, unknown>;
-		if (typeof raw.enabled === "boolean") config.askParent.enabled = raw.enabled;
-		if (Number.isFinite(Number(raw.timeoutMs))) {
-			config.askParent.timeoutMs = Math.min(3_600_000, Math.max(5_000, Number(raw.timeoutMs)));
+		if (!value || typeof value !== "object" || Array.isArray(value)) {
+			diagnostics.push("askParent: expected an object, ignored");
+			return;
 		}
-		if (Number.isFinite(Number(raw.maxPerRun))) {
-			config.askParent.maxPerRun = Math.min(20, Math.max(1, Math.trunc(Number(raw.maxPerRun))));
+		const raw = value as Record<string, unknown>;
+		if ("enabled" in raw) {
+			if (typeof raw.enabled === "boolean") config.askParent.enabled = raw.enabled;
+			else diagnostics.push("askParent.enabled: not a boolean, ignored");
+		}
+		if ("timeoutMs" in raw) {
+			const n = Number(raw.timeoutMs);
+			if (Number.isFinite(n)) config.askParent.timeoutMs = Math.min(3_600_000, Math.max(5_000, n));
+			else diagnostics.push("askParent.timeoutMs: not a finite number, ignored");
+		}
+		if ("maxPerRun" in raw) {
+			const n = Number(raw.maxPerRun);
+			if (Number.isFinite(n)) config.askParent.maxPerRun = Math.min(20, Math.max(1, Math.trunc(n)));
+			else diagnostics.push("askParent.maxPerRun: not a finite number, ignored");
+		}
+		for (const k of Object.keys(raw)) {
+			if (!["enabled","timeoutMs","maxPerRun"].includes(k)) {
+				diagnostics.push(`askParent.${k}: unknown nested key, ignored`);
+			}
 		}
 		return;
 	}

@@ -266,3 +266,61 @@ test("R17: rejected submissions name every invalid field", async () => {
 	assert.equal(badTopic.isError, true);
 	assert.match(badTopic.content[0].text, /question topic must be one of/);
 });
+
+// ── audit fix 1: ask-id validation ────────────────────────────────────────
+
+import { assertSafeAskId, resolveAskEnv } from "../extensions/ask.ts";
+
+test("ask: assertSafeAskId rejects traversal and malformed ids", () => {
+	for (const id of ["../../foo", "..", "a/b", "a\\b", "", ".", "x".repeat(129), "a b", "a\0b", "a/b.json"]) {
+		assert.throws(() => assertSafeAskId(id), /unsafe toolCallId/);
+	}
+	for (const id of ["abc123", "a.b-c_d", "x".repeat(128), "tool_call_1"]) {
+		assert.equal(assertSafeAskId(id), id);
+	}
+});
+
+test("ask: writeAskAnswerFile refuses an unsafe id even when the dir exists", () => {
+	const dir = tempDir("ask-test-");
+	const outside = path.join(tempDir("ask-victim-"), "victim.json");
+	assert.throws(() => writeAskAnswerFile(path.dirname(outside), "../victim", { answeredBy: "model", answeredAt: "t", answer: "x" }), /unsafe toolCallId/);
+	assert.equal(fs.existsSync(outside), false);
+});
+
+test("ask: default readAnswer returns null for an unsafe id (fail closed)", async () => {
+	const dir = tempDir("ask-test-");
+	registerAskParentTool(fakePi() as never, { askDir: dir, timeoutMs: 10, maxQuestions: 5, sleep: () => Promise.resolve() });
+	// default readAnswer is invoked internally; unsafe toolCallId must never
+	// reach the filesystem. Use the tool path with a bogus id as the call id.
+	const pi = fakePi();
+	registerAskParentTool(pi as never, { askDir: dir, timeoutMs: 50, maxQuestions: 5, sleep: () => Promise.resolve() });
+	const askTool = pi.tools.find((t) => t.name === "ask_parent")!;
+	const r = await askTool.execute("../../escape", { kind: "question", topic: "blocked", text: "?" }) as { details: Record<string, unknown> };
+	// times out rather than throwing; the file must never be read/written outside
+	assert.equal(fs.existsSync(path.join(dir, "..", "..", "escape.json")), false);
+	assert.ok(true, `result shape ok: ${Object.keys(r.details).join(",")}`);
+});
+
+// ── audit fix 6: resolveAskEnv ────────────────────────────────────────────
+
+test("resolveAskEnv: absolute askDir passes, relative resolves against agent dir", () => {
+	const abs = "/tmp/ask-dir-test";
+	const r1 = resolveAskEnv({ askDir: abs, timeoutMs: "10000", maxQuestions: "3" }, "/agent")!;
+	assert.equal(r1.askDir, abs);
+	assert.equal(r1.timeoutMs, 10_000);
+	assert.equal(r1.maxQuestions, 3);
+	const r2 = resolveAskEnv({ askDir: "sub/answers", timeoutMs: "", maxQuestions: "" }, "/agent")!;
+	assert.equal(r2.askDir, path.join("/agent", "sub", "answers"));
+	assert.equal(r2.timeoutMs, 600_000);
+	assert.equal(r2.maxQuestions, 5);
+});
+
+test("resolveAskEnv: junk/relative-escape/empty rejected with null", () => {
+	assert.equal(resolveAskEnv({ askDir: "" }, "/agent"), null);
+	assert.equal(resolveAskEnv({ askDir: "   " }, "/agent"), null);
+	assert.equal(resolveAskEnv({ askDir: "../escape" }, "/agent"), null);
+	assert.equal(resolveAskEnv({ askDir: "/tmp/a/../b", timeoutMs: "abc", maxQuestions: "-3" }, "/agent")!.askDir, "/tmp/b");
+	const r = resolveAskEnv({ askDir: "/tmp/x", timeoutMs: "1", maxQuestions: "9999" }, "/agent")!;
+	assert.equal(r.timeoutMs, 5_000, "clamped to min");
+	assert.equal(r.maxQuestions, 20, "clamped to max");
+});

@@ -322,6 +322,30 @@ never free text we hope has the right shape:
 - Research requires a Firecrawl-capable tool path in the parent session;
   Reddit is supplementary.
 
+## Security notes
+
+- **Env allowlist for children.** The child process inherits only `PATH`,
+  `HOME`, `TMPDIR`, `LANG`/`LC_*`, `TERM`, `USER`, `XDG_*` plus the
+  `PI_DELEGATE_*` contract vars (`PI_DELEGATE_CHILD`, `PI_DELEGATE_RUN_ID`,
+  `PI_DELEGATE_PARENT_PID`, and the ask-channel vars for background runs).
+  Everything else — API keys, tokens, cloud credentials — is dropped. A
+  missing `PATH` falls back to a minimal default.
+- **Ask-id validation.** The `ask_parent` tool reads and writes
+  `<askDir>/<toolCallId>.json`. The id is validated against a strict
+  allowlist (`^[A-Za-z0-9._-]{1,128}$`, no `/`, no `..`); anything else
+  fails closed (the read returns null, the write throws). `PI_DELEGATE_ASK_DIR`
+  itself is resolved to an absolute path at registration (relative paths are
+  resolved against the agent dir and must stay inside it) and created with
+  mode `0700`; junk values disable the channel instead of breaking the run.
+- **Timer contract.** Safety timers (hard, inactivity, handoffSettle,
+  killEscalate, handoffGrace, handoffEnforce) are NOT `unref()`'d — they
+  always get a chance to fire. The only unref'd timer is the periodic
+  progress heartbeat (background runs), which must never keep the process
+  alive on its own.
+- The run store is `0700` / `0600` files; the child never inherits more
+  than the allowlist above. Failures in single-file store reads/writes are
+  logged (debug-gated via `PI_DELEGATE_DEBUG=1`) but never fail the run.
+
 ## Development
 
 ```bash

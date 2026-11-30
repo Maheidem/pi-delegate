@@ -67,6 +67,50 @@ export function validateAskSubmission(params: unknown): { ok: true; value: AskSu
 	return { ok: true, value: { kind: raw.kind as "question" | "note", topic, text } };
 }
 
+/**
+ * Strict allowlist for a toolCallId used to build a filename. Anything else
+ * (slashes, `..`, leading dots, over-long, control chars) is rejected —
+ * fail closed so the id can never escape the ask dir.
+ */
+export function assertSafeAskId(id: string): string {
+	if (!/^[A-Za-z0-9._-]{1,128}$/.test(id) || id.includes("..") || /^\.+$/.test(id)) {
+		throw new Error("E_ASK: unsafe toolCallId");
+	}
+	return id;
+}
+
+/**
+ * Resolve and validate the ask_parent env contract for a child process.
+ * Returns null when the channel must not be registered (junk/empty askDir).
+ * Relative askDir resolves against the agent dir; a relative path that
+ * escapes it (e.g. ../) is rejected. Timeout/max are clamped to sane bounds.
+ */
+export function resolveAskEnv(
+	raw: { askDir?: string; timeoutMs?: string; maxQuestions?: string },
+	agentDir: string,
+): { askDir: string; timeoutMs: number; maxQuestions: number } | null {
+	const rawDir = raw.askDir?.trim();
+	if (!rawDir || rawDir.includes("\0")) return null;
+	let askDir: string;
+	if (path.isAbsolute(rawDir)) {
+		askDir = path.normalize(rawDir);
+	} else {
+		const resolved = path.resolve(agentDir, rawDir);
+		const root = path.resolve(agentDir);
+		if (resolved !== root && !resolved.startsWith(root + path.sep)) return null;
+		askDir = resolved;
+	}
+	const timeoutRaw = Number(raw.timeoutMs);
+	const timeoutMs = Number.isFinite(timeoutRaw) && timeoutRaw > 0
+		? Math.min(3_600_000, Math.max(5_000, Math.trunc(timeoutRaw)))
+		: 600_000;
+	const maxRaw = Number(raw.maxQuestions);
+	const maxQuestions = Number.isFinite(maxRaw) && maxRaw > 0
+		? Math.min(20, Math.max(1, Math.trunc(maxRaw)))
+		: 5;
+	return { askDir, timeoutMs, maxQuestions };
+}
+
 export interface AskEnv {
 	askDir?: string;
 	timeoutMs: number;
@@ -100,6 +144,11 @@ export function registerAskParentTool(pi: ExtensionAPI, env: AskEnv): void {
 	const notesFiled = { count: 0 };
 	const sleep = env.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
 	const readAnswer = env.readAnswer ?? ((toolCallId: string) => {
+		try {
+			assertSafeAskId(toolCallId);
+		} catch {
+			return null;
+		}
 		const file = path.join(env.askDir ?? "", `${toolCallId}.json`);
 		try {
 			const raw = JSON.parse(fs.readFileSync(file, "utf8")) as { answeredBy?: string; answer?: string };
@@ -186,6 +235,7 @@ export interface AskAnswerFile {
 }
 
 export function writeAskAnswerFile(askDir: string, toolCallId: string, payload: AskAnswerFile): void {
+	assertSafeAskId(toolCallId);
 	fs.mkdirSync(askDir, { recursive: true, mode: 0o700 });
 	fs.writeFileSync(path.join(askDir, `${toolCallId}.json`), JSON.stringify(payload), { mode: 0o600 });
 }
