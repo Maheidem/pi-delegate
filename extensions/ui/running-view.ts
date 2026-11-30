@@ -2,8 +2,10 @@
  * delegate — live child feed panel for command-driven foreground runs.
  *
  * A window into the running child: identity + budgets header, elapsed-vs-hard
- * progress, in-flight tools, and a bounded scrolling feed of the child's
- * activity (tool starts/ends, assistant lines, provider errors, handoff).
+ * progress, in-flight tools, the child's actual provider/model/thinking
+ * (live via get_state, else the receipt pin labeled `(pinned)`), and a
+ * bounded scrolling feed of the child's activity (tool starts/ends, assistant
+ * lines, provider errors, handoff).
  *
  * RENDER CONTRACT (hard-won): this runs as an inline `ctx.ui.custom`
  * component, which REPLACES the composer region while a run is active. The
@@ -11,7 +13,9 @@
  * changes between refreshes smears the previous frame over the input bar.
  * So: constant height, blank-padded, and color ONLY inner text (never the
  * border/padding structure, whose width Pi recomputes every frame).
- * Cancels via Escape twice (armed). Refresh cadence is owned by the host.
+ * Cancels via Escape or x (armed), enters text via a single input row
+ * (enter → steer the child; x → arm cancel). Refresh cadence is owned by
+ * the host.
  */
 
 import { truncateToWidth, visibleWidth, matchesKey, type Component } from "@earendil-works/pi-tui";
@@ -19,11 +23,12 @@ import type { Theme, KeybindingsManager, ThemeColor } from "@earendil-works/pi-c
 import { formatDuration, formatTokens, shortModel } from "@maheidem/pi-panel-kit";
 import { frameHeight, padToFrame } from "@maheidem/pi-panel-kit";
 import type { PanelSnapshot } from "@maheidem/pi-panel-kit";
+import type { ChildLiveState, ResolvedChildConfig } from "../types.ts";
 
 export interface RunningViewState {
 	runId: string;
 	role: string;
-	/** Resolved child model ("provider/model"). */
+	/** Resolved child model ("provider/model") — kept for the head line. */
 	model?: string;
 	phase: string;
 	elapsedMs: number;
@@ -36,12 +41,18 @@ export interface RunningViewState {
 	openTools?: string[];
 	/** Pre-formatted feed lines (newest last); the panel slices/pads itself. */
 	feedLines: string[];
+	/** Live child state from the last answered get_state (best-effort). */
+	childLive?: ChildLiveState;
+	/** The resolved pin this run was launched with (shown when live is absent). */
+	childPinned?: ResolvedChildConfig;
 }
 
 export interface RunningViewHost {
 	theme: Theme;
 	keybindings: KeybindingsManager;
 	state(): RunningViewState;
+	/** Steer the live child (follow-up message). Absent → input is display-only. */
+	onSteer?(message: string): { ok: true } | { ok: false; error: string };
 	done(result: { cancelled?: boolean }): void;
 }
 
@@ -49,9 +60,10 @@ export interface RunningViewHost {
  * Feed rows inside the fixed frame; the rest are the fixed scaffold. The
  * feed is a windowed content block — newest last, blank-padded on top,
  * ALWAYS exactly FEED_ROWS tall (panel-frame rule: the builder windows the
- * content; the frame never grows).
+ * content; the frame never grows). Reduced from 4 to 3 to make room for
+ * the child-state line and the input row while keeping PANEL_ROWS at 9.
  */
-const FEED_ROWS = 4;
+const FEED_ROWS = 3;
 
 /**
  * Grammar slots the canonical panel-frame has that this composer-inline
@@ -62,7 +74,7 @@ const CLIPPED_GRAMMAR_ROWS = 2;
 
 /**
  * Constant panel height, DERIVED from the canonical panel-frame grammar
- * (top + summary ×3 + feed window + message/footer + nav + bottom) minus
+ * (top + summary ×4 + feed window + message/footer + nav + bottom) minus
  * the clipped slots. Must evaluate to 9: the composer-region component has
  * to render a fixed height every frame (see RENDER CONTRACT above).
  */
@@ -70,13 +82,17 @@ const PANEL_ROWS =
 	frameHeight({
 		title: "",
 		sections: [],
-		summaryLines: ["", "", ""],
+		summaryLines: ["", "", "", ""],
 		detailLines: Array.from({ length: FEED_ROWS }, () => ""),
 	}) - CLIPPED_GRAMMAR_ROWS;
+
+const ERROR_FLASH_MS = 3000;
 
 export class RunningView implements Component {
 	private readonly host: RunningViewHost;
 	private cancelArmed = false;
+	private draft = "";
+	private lastError: { message: string; at: number } | undefined;
 
 	constructor(host: RunningViewHost) {
 		this.host = host;
@@ -89,6 +105,13 @@ export class RunningView implements Component {
 			matchesKey(data, "escape") ||
 			matchesKey(data, "q");
 		if (isCancelKey) {
+			// Discard an in-progress draft first — the cancel is destructive
+			// to the child, not to the text the user typed.
+			if (this.draft.length > 0) {
+				this.draft = "";
+				this.invalidate();
+				return;
+			}
 			// Cancel is destructive to the child — require a second press.
 			if (this.cancelArmed) {
 				this.host.done({ cancelled: true });
@@ -96,11 +119,68 @@ export class RunningView implements Component {
 				this.cancelArmed = true;
 				this.invalidate();
 			}
+			return;
+		}
+		if (matchesKey(data, "backspace") || matchesKey(data, "delete")) {
+			if (this.draft.length > 0) {
+				this.draft = this.draft.slice(0, -1);
+				this.invalidate();
+			}
+			return;
+		}
+		if (matchesKey(data, "enter") || matchesKey(data, "return")) {
+			const message = this.draft.trim();
+			if (message && this.host.onSteer) {
+				const res = this.host.onSteer(message);
+				if (res.ok) {
+					this.draft = "";
+					this.lastError = undefined;
+				} else {
+					this.lastError = { message: res.error, at: Date.now() };
+				}
+				this.invalidate();
+			}
+			return;
+		}
+		// x arms cancel — but only while the user has not started composing
+		// (a message containing "x" is a char, not a cancel gesture).
+		if (this.draft.length === 0 && matchesKey(data, "x")) {
+			if (this.cancelArmed) {
+				this.host.done({ cancelled: true });
+			} else {
+				this.cancelArmed = true;
+				this.invalidate();
+			}
+			return;
+		}
+		// Printable editing: append the char to the draft.
+		if (data.length === 1 && (data >= " ")) {
+			this.draft += data;
+			this.invalidate();
 		}
 	}
 
 	invalidate(): void {
 		// No internal cache: state() is cheap and host-driven refresh is 1 s.
+	}
+
+	private childStateLine(s: RunningViewState): string {
+		const live = s.childLive;
+		const pinned = s.childPinned;
+		if (live?.model) {
+			const parts = [`child: ${live.model}`, "(live)"];
+			if (live.thinking) parts.push(`thinking ${live.thinking}`);
+			if (live.isStreaming) parts.push("streaming");
+			return parts.join(" · ");
+		}
+		if (pinned?.model) {
+			const parts = [`child: ${pinned.model}`];
+			parts.push(pinned.modelSource === "per-invocation" || pinned.modelSource === "project" ? "(pinned)" : "(inherited)");
+			if (pinned.thinking) parts.push(`thinking ${pinned.thinking}`);
+			return parts.join(" · ");
+		}
+		if (s.model) return `child: ${s.model}`;
+		return "child: —";
 	}
 
 	render(width: number): string[] {
@@ -147,7 +227,27 @@ export class RunningView implements Component {
 		const feed = s.feedLines.slice(-FEED_ROWS);
 		const feedRows: string[] = [...Array<string>(Math.max(0, FEED_ROWS - feed.length)).fill(""), ...feed];
 
-		const footer = this.cancelArmed ? fg("error", "ESC again: CONFIRM cancel") : "esc/q cancel (press twice)";
+		// Child-state line (live over pinned over inherited).
+		const childLine = this.childStateLine(s);
+		const childColor: ThemeColor = s.childLive?.model ? "success" : "dim";
+
+		// Input row: draft + hint (and a transient error flash).
+		const flash = this.lastError && Date.now() - this.lastError.at < ERROR_FLASH_MS ? this.lastError : undefined;
+		let inputText: string;
+		let inputColor: ThemeColor = "accent";
+		if (flash) {
+			inputText = `» ${flash.message}`;
+			inputColor = "error";
+		} else {
+			const hint = this.cancelArmed
+				? "ESC/x again: CONFIRM cancel"
+				: this.draft.length
+					? "enter steer · esc discard"
+					: "enter steer · x arm cancel";
+			inputText = this.draft.length ? `» ${this.draft}` : `» ${hint}`;
+			if (this.draft.length === 0) inputColor = this.cancelArmed ? "error" : "dim";
+		}
+		if (this.cancelArmed && !flash) inputColor = "error";
 
 		// In-flight tools are the NORMAL state of a running child, not a
 		// problem: amber ("warning") is read by humans as trouble, so this row
@@ -155,18 +255,20 @@ export class RunningView implements Component {
 		// failed (see skills/pi-extension-builder OPERATIONAL-EXTENSIONS.md).
 		const inFlightColor: ThemeColor | undefined = openTools.length > 0 ? "dim" : undefined;
 
-		// Fixed scaffold summary rows — always exactly 3 (header, progress,
-		// in-flight), the canonical frame's summaryLines slots.
+		// Fixed scaffold summary rows — always exactly 4 (header, progress,
+		// in-flight, child state), the canonical frame's summaryLines slots.
 		const summary: Array<[string, ThemeColor?]> = [
 			[head],
 			[progress, "accent"],
 			[inFlight, inFlightColor],
+			[childLine, childColor],
 		];
 
 		// Frame arithmetic through the canonical helper: the feed window is
-		// the grammar's detail block, the footer its message line. padToFrame
-		// is a no-op while the builder invariant holds (window exactly
-		// FEED_ROWS) and is the tripwire the moment any slot count drifts.
+		// the grammar's detail block, the input row rides the grammar's
+		// message slot. padToFrame is a no-op while the builder invariant holds
+		// (window exactly FEED_ROWS) and is the tripwire the moment any slot
+		// count drifts.
 		const snapshot: PanelSnapshot = {
 			title,
 			sections: [],
@@ -175,12 +277,13 @@ export class RunningView implements Component {
 		};
 		const windowRows = padToFrame(snapshot, PANEL_ROWS + CLIPPED_GRAMMAR_ROWS).detailLines ?? [];
 
-		// Assemble a fixed-height body: header, progress, in-flight, feed block, footer.
+		// Assemble a fixed-height body: header, progress, in-flight, child
+		// state, feed block, input row.
 		const lines: string[] = [
 			top,
 			...summary.map(([t, c]) => pad(t, c)),
 			...windowRows.map((l) => pad(l, l ? "text" : undefined)),
-			pad(footer, this.cancelArmed ? "error" : "dim"),
+			pad(inputText, inputColor),
 			bottom,
 		];
 

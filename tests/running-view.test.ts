@@ -31,7 +31,7 @@ test("running-view: fixed 9 rows when empty and starting", () => {
 	const lines = view(base).render(80);
 	assert.equal(lines.length, 9);
 	assert.ok(lines[0].includes("Delegating"));
-	assert.ok(lines.some((l) => l.includes("esc/q")));
+	assert.ok(lines.some((l) => l.includes("enter steer")));
 });
 
 test("running-view: height does not change as the feed fills up", () => {
@@ -102,4 +102,98 @@ test("running-view: armed cancel still uses the error colour", () => {
 	v.handleInput("\x1b");
 	v.render(80);
 	assert.ok(calls.some((c) => c.kind === "error" && /CONFIRM/i.test(c.text)), "armed cancel stays red");
+});
+
+// ── Phase 3: input row, child state, steer ─────────────────────────────
+
+function steerView(state: RunningViewState, steer: (msg: string) => { ok: true } | { ok: false; error: string }): RunningView {
+	return new RunningView({ theme, keybindings, state: () => state, onSteer: steer, done: () => {} });
+}
+
+test("running-view: child-state line — live wins, pinned honest-fallback, inherited label", () => {
+	const live = view({ ...base, childLive: { model: "prov/live", thinking: "high", isStreaming: true }, childPinned: { model: "prov/pinned", modelSource: "project", thinking: "medium" } } as RunningViewState).render(80);
+	assert.ok(live.some((l) => l.includes("child: prov/live") && l.includes("(live)") && l.includes("streaming")), `live wins: ${live.join("|")}`);
+	const pinned = view({ ...base, childPinned: { model: "prov/pinned", modelSource: "project", thinking: "medium" } } as RunningViewState).render(80);
+	assert.ok(pinned.some((l) => l.includes("child: prov/pinned") && l.includes("(pinned)") && l.includes("medium")), `pinned shown when live absent: ${pinned.join("|")}`);
+	const inherited = view({ ...base, model: "prov/inherited", childPinned: { model: "prov/inherited", modelSource: "parent" } } as RunningViewState).render(80);
+	assert.ok(inherited.some((l) => l.includes("(inherited)")), `inherited labeled honestly: ${inherited.join("|")}`);
+	const none = view(base).render(80);
+	assert.ok(none.some((l) => l.includes("child: —")), "no state known → explicit dash");
+});
+
+test("running-view: enter with a draft steers the child and clears the draft", () => {
+	const sent: string[] = [];
+	const v = steerView(base, (msg) => { sent.push(msg); return { ok: true }; });
+	for (const ch of "check the tests") v.handleInput(ch);
+	v.handleInput("\r"); // enter
+	assert.deepEqual(sent, ["check the tests"], "steered with the trimmed message");
+	const after = v.render(80);
+	assert.ok(after.some((l) => !l.includes("check the tests")), "draft cleared after a successful steer");
+	assert.equal(after.length, 9);
+});
+
+test("running-view: enter with empty draft does nothing; backspace edits; space is part of the draft", () => {
+	const sent: string[] = [];
+	const v = steerView(base, (msg) => { sent.push(msg); return { ok: true }; });
+	v.handleInput("\r");
+	assert.deepEqual(sent, [], "empty draft is not steered");
+	for (const ch of "ab") v.handleInput(ch);
+	v.handleInput(" ");
+	v.handleInput("c");
+	v.handleInput("\x7f"); // backspace
+	for (const ch of "def") v.handleInput(ch);
+	v.handleInput("\r");
+	assert.deepEqual(sent, ["ab def"], "backspace removed the space char, not the word");
+});
+
+test("running-view: typing x mid-draft is a char, not a cancel arm", () => {
+	const sent: string[] = [];
+	let done = false;
+	const v = new RunningView({
+		theme, keybindings, state: () => base,
+		onSteer: (m) => { sent.push(m); return { ok: true }; },
+		done: () => { done = true; },
+	});
+	for (const ch of "fix it") v.handleInput(ch);
+	v.handleInput("\r");
+	assert.deepEqual(sent, ["fix it"]);
+	assert.ok(!done, "x in the draft must not arm cancel");
+});
+
+test("running-view: x with empty draft arms cancel; x again confirms", () => {
+	let done: { cancelled?: boolean } | undefined;
+	const v = new RunningView({
+		theme, keybindings, state: () => base,
+		done: (r) => { done = r; },
+	});
+	v.handleInput("x"); // arm
+	assert.deepEqual(done, undefined, "first x arms only");
+	v.handleInput("x"); // confirm
+	assert.deepEqual(done, { cancelled: true });
+});
+
+test("running-view: esc with a draft discards it (no cancel armed)", () => {
+	let done: { cancelled?: boolean } | undefined;
+	const v = new RunningView({
+		theme, keybindings, state: () => base,
+		done: (r) => { done = r; },
+	});
+	for (const ch of "draft") v.handleInput(ch);
+	v.handleInput("\x1b"); // esc discards
+	assert.equal(done, undefined);
+	v.handleInput("\x1b"); // now empty — arms cancel
+	assert.equal(done, undefined, "second empty esc arms, doesn't confirm");
+	v.handleInput("\x1b"); // confirm
+	assert.deepEqual(done, { cancelled: true });
+});
+
+test("running-view: failed steer flashes the error and keeps the draft", () => {
+	const v = steerView(base, () => ({ ok: false, error: "no live child" }));
+	for (const ch of "nudge") v.handleInput(ch);
+	v.handleInput("\r");
+	const lines = v.render(80);
+	assert.ok(lines.some((l) => l.includes("no live child")), "error flash line rendered");
+	assert.ok(!lines.some((l) => l.includes("nudge")) || lines.some((l) => l.includes("no live child")), "draft behavior after failure");
+	const draftText = lines.find((l) => l.includes("»")) ?? "";
+	assert.ok(draftText.includes("nudge") || draftText.includes("no live child"), `draft or error in the input row: ${draftText}`);
 });

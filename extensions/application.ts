@@ -34,12 +34,14 @@ import type {
 	TranscriptRecordV1,
 	SessionEntryLike,
 	BackgroundRunHandle,
+	ChildLiveState,
+	ResolvedChildConfig,
 	RunState,
 	RunTerminalState,
 } from "./types.ts";
 import { FeedRing, type FeedEvent } from "./transcript-feed.ts";
 import { decodeTranscriptRecord, isTerminalRunState } from "./types.ts";
-import { applyProjectOverlay, clampConfigField, formatDuration, normalizeConfig, parseDuration, projectConfigPath, resolveRunTimeouts, saveConfig, saveProjectConfig, type DelegateConfigV1 } from "./config.ts";
+import { applyProjectOverlay, clampConfigField, formatDuration, normalizeConfig, parseDuration, projectConfigPath, resolveChildConfig, resolveRunTimeouts, saveConfig, saveProjectConfig, type DelegateConfigV1 } from "./config.ts";
 import { EMPTY_USAGE } from "./types.ts";
 import { isRoleName, resolveRole, rolePromptExists, DELEGATE_ROLES } from "./roles.ts";
 import type { DelegateRole } from "./types.ts";
@@ -261,6 +263,35 @@ export class DelegateApplicationImpl implements DelegateApplication {
 		return { update: this.activeStream, events: this.activeRing.all(), queue: this.runQueue.length, hardMs: this.activeRun.hardMs };
 	}
 
+	/** Host/TUI hook: send get_state to the live child (best-effort, fire-and-forget). */
+	requestChildState(): void {
+		try {
+			this.activeRun?.runner.requestChildState();
+		} catch {
+			// best-effort
+		}
+	}
+
+	/** Host/TUI hook: cached live child state (get_state) of the active run. */
+	activeRunChildState(): ChildLiveState | undefined {
+		try {
+			return this.activeRun?.runner.getChildState();
+		} catch {
+			return undefined;
+		}
+	}
+
+	activeRunId(): string | null {
+		return this.activeRun?.id ?? null;
+	}
+
+	/** Host/TUI hook: steer the live child (follow-up message). */
+	steerActiveRun(message: string): { ok: true } | { ok: false; error: string } {
+		const runner = this.activeRun?.runner;
+		if (!runner) return { ok: false, error: "no active run to steer" };
+		return runner.steer(message);
+	}
+
 	/** Advanced knobs for the dashboard's Configure-advanced screen (§ S7). */
 	panelConfig(): Pick<DelegateConfigV1, "queueLimit" | "killGraceMs" | "handoffGraceMs" | "handoffEnforceTimeoutMs" | "stuckToolTimeoutMs" | "maxTaskBytes" | "maxResultBytes" | "updateThrottleMs" | "defaultRole" | "defaultExecution" | "maxRuns" | "maxRunAgeDays" | "progressReports"> {
 		const c = this.liveConfig;
@@ -335,7 +366,7 @@ export class DelegateApplicationImpl implements DelegateApplication {
 	private async startRun(request: DelegateRequest, hooks: RunHooks = {}): Promise<RunAttemptResult> {
 		const prepared = this.prepareRun(request);
 		if ("error" in prepared) return prepared.error;
-		const { opened, role, task, model, cfg, timeoutInfo, modelNote, resumeOf, sessionPath, sessionDir } = prepared;
+		const { opened, role, task, model, cfg, timeoutInfo, modelNote, resumeOf, sessionPath, sessionDir, childConfig } = prepared;
 		const agentDir = this.ports.agentDir;
 
 		// 8. Reservation NOW covers the child lifecycle.
@@ -360,11 +391,12 @@ export class DelegateApplicationImpl implements DelegateApplication {
 				role,
 				task,
 				runId: opened.metadata.runId,
-				parentModel: model,
+				parentModel: request.parentModel ?? "",
 				thinkingLevel: request.thinkingLevel,
 				cwd: request.cwd,
 				projectTrusted: request.projectTrusted,
 				registeredTools: this.lastRegisteredTools,
+				childConfig,
 				...(resumeOf ? { resumeOf } : {}),
 				...(sessionPath ? { sessionPath } : {}),
 				...(sessionDir ? { sessionDir } : {}),
@@ -391,7 +423,7 @@ export class DelegateApplicationImpl implements DelegateApplication {
 			} catch {
 				// cleanup failure is warning-only
 			}
-			return outcomeToRunResult(outcome, opened.metadata, role.name, model, request.thinkingLevel, { timeoutInfo, modelNote, ...(request.description ? { description: request.description } : {}) });
+			return outcomeToRunResult(outcome, opened.metadata, role.name, model, request.thinkingLevel, { timeoutInfo, modelNote, ...(request.description ? { description: request.description } : {}), ...(childConfig ? { childConfig } : {}) });
 		} catch (error) {
 			this.activeRun = null;
 			return errorResult(opened.metadata.runId, role.name, "E_CHILD_EXIT", `Delegation failed unexpectedly: ${(error as Error).message}`);
@@ -405,7 +437,7 @@ export class DelegateApplicationImpl implements DelegateApplication {
 	runBackground(request: DelegateRequest, hooks: { onAsk?: RunHooks["onAsk"]; onProgress?: RunHooks["onProgress"] } = {}): { error: DelegateRunResult } | { handle: BackgroundRunHandle } {
 		const prepared = this.prepareRun(request);
 		if ("error" in prepared) return { error: prepared.error };
-		const { opened, role, task, model, cfg, timeoutInfo, modelNote, resumeOf, sessionPath, sessionDir } = prepared;
+		const { opened, role, task, model, cfg, timeoutInfo, modelNote, resumeOf, sessionPath, sessionDir, childConfig } = prepared;
 		const agentDir = this.ports.agentDir;
 		// R17: ask channel plumbing — answers dir + budget env for the child.
 		const askEnabled = this.liveConfig.askParent?.enabled !== false;
@@ -422,11 +454,12 @@ export class DelegateApplicationImpl implements DelegateApplication {
 				role,
 				task,
 				runId: opened.metadata.runId,
-				parentModel: model,
+				parentModel: request.parentModel ?? "",
 				thinkingLevel: request.thinkingLevel,
 				cwd: request.cwd,
 				projectTrusted: request.projectTrusted,
 				registeredTools: this.lastRegisteredTools,
+				childConfig,
 				...(resumeOf ? { resumeOf } : {}),
 				...(sessionPath ? { sessionPath } : {}),
 				...(sessionDir ? { sessionDir } : {}),
@@ -454,7 +487,7 @@ export class DelegateApplicationImpl implements DelegateApplication {
 				} catch {
 					// cleanup failure is warning-only
 				}
-				return outcomeToRunResult(outcome, opened.metadata, role.name, model, request.thinkingLevel, { timeoutInfo, modelNote });
+				return outcomeToRunResult(outcome, opened.metadata, role.name, model, request.thinkingLevel, { timeoutInfo, modelNote, ...(childConfig ? { childConfig } : {}) });
 			},
 			(error: unknown) => {
 				this.backgroundStreams.delete(opened.metadata.runId);
@@ -494,6 +527,7 @@ export class DelegateApplicationImpl implements DelegateApplication {
 			resumeOf: string | undefined;
 			sessionPath: string | undefined;
 			sessionDir: string | undefined;
+			childConfig: ResolvedChildConfig;
 		} {
 		const agentDir = this.ports.agentDir;
 		// Config cascade: project .pi/delegate/config.json overlays the
@@ -504,10 +538,11 @@ export class DelegateApplicationImpl implements DelegateApplication {
 			// Strip the overlay's diagnostic keys so only real config fields
 			// reach the runner (a spurious key would survive into metadata).
 			const overlay = applyProjectOverlay(this.liveConfig, request.projectRoot);
-			const { projectOverrides, projectSetKeys, projectCorrupt, ...rest } = overlay as unknown as DelegateConfigV1 & {
+			const { projectOverrides, projectSetKeys, projectCorrupt, projectDiagnostics: _pd, ...rest } = overlay as unknown as DelegateConfigV1 & {
 				projectOverrides: string[];
 				projectSetKeys: string[];
 				projectCorrupt?: string;
+				projectDiagnostics?: string[];
 			};
 			void projectSetKeys; // display-only; run resolution uses projectOverrides
 			projectSetsHard = projectOverrides.includes("hardTimeoutMs");
@@ -550,15 +585,29 @@ export class DelegateApplicationImpl implements DelegateApplication {
 			return { error: errorResult("", role.name, "E_PROJECT_UNTRUSTED", "Project is not trusted; a write-capable child cannot run. Approve trust or use the research role.") };
 		}
 
-		// 5. Model resolution (R5): an explicit `model` pin wins; otherwise
-		// the parent's current model is inherited as before.
-		const model = request.model?.trim() || request.parentModel?.trim();
+		// 5. Child config resolution (R5, project-level child config):
+		// per-invocation (tool arg) > project overlay > parent's current.
+		const childConfig =
+			request.childConfig ??
+			resolveChildConfig({
+				perInvocation: request.model ? { model: request.model } : undefined,
+				projectRoot: request.projectRoot,
+				baseConfig: this.liveConfig,
+				parentModel: request.parentModel,
+				parentThinking: request.thinkingLevel,
+				registeredTools: this.lastRegisteredTools,
+			});
+		// 5b. Model resolution: the resolved child model wins; otherwise the
+		// parent's current model is inherited as before.
+		const model = childConfig.model?.trim() || "";
 		if (!model) {
 			return { error: errorResult("", role.name, "E_MODEL_UNAVAILABLE", "No parent model available to inherit. Select or configure a model, or pass an explicit child model.") };
 		}
-		const modelNote = request.model?.trim() && request.model!.trim() !== request.parentModel?.trim()
-			? `child model pinned to ${request.model!.trim()} (parent model ${request.parentModel || "none"} not inherited)`
-			: undefined;
+		const parentModel = request.parentModel?.trim() ?? "";
+		const modelNote =
+			model !== parentModel
+				? `child model pinned to ${model} (${childConfig.modelSource === "project" ? "project child config" : "tool arg"}; parent model ${parentModel || "none"} not inherited)`
+				: undefined;
 
 		// R3: resume — re-enter a prior run's durable child session.
 		let resumeOf: string | undefined;
@@ -583,7 +632,7 @@ export class DelegateApplicationImpl implements DelegateApplication {
 		// 7. Open run store entry (atomic, 0700/0600).
 		let opened;
 		try {
-			opened = openRun(agentDir, { ...request, task, role: role.name });
+			opened = openRun(agentDir, { ...request, task, role: role.name, childConfig });
 		} catch (error) {
 			return { error: errorResult("", role.name, "E_STORE", `Run store could not initialize: ${(error as Error).message}`) };
 		}
@@ -599,7 +648,7 @@ export class DelegateApplicationImpl implements DelegateApplication {
 			}
 		}
 
-		return { opened, role, task, model, cfg, timeoutInfo, modelNote, resumeOf, sessionPath, sessionDir };
+		return { opened, role, task, model, cfg, timeoutInfo, modelNote, resumeOf, sessionPath, sessionDir, childConfig };
 	}
 
 	/** Queued-call introspection for status views. */
@@ -956,7 +1005,7 @@ function outcomeToRunResult(
 	role: RoleName,
 	model: string,
 	thinkingLevel?: string,
-	provenance?: { timeoutInfo?: string; modelNote?: string; description?: string },
+	provenance?: { timeoutInfo?: string; modelNote?: string; description?: string; childConfig?: ResolvedChildConfig },
 ): DelegateRunResult {
 	const ok = outcome.state === "succeeded";
 	const details: DelegateDetails = {
@@ -978,6 +1027,8 @@ function outcomeToRunResult(
 		...(provenance?.timeoutInfo ? { timeoutInfo: provenance.timeoutInfo } : {}),
 		// R22: foreground results return the validated description inline.
 		...(provenance?.description ? { description: provenance.description } : {}),
+		// Resolved child config (receipt copy) — inspectable in details.
+		...(provenance?.childConfig ? { childConfig: provenance.childConfig } : {}),
 		transcriptPath: outcome.transcriptPath,
 		stderrPath: outcome.stderrPath,
 		displayItems: outcome.displayItems,

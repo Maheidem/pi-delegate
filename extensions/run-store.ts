@@ -111,6 +111,10 @@ export function openRun(agentDir: string, request: DelegateRequest): OpenedRun {
 		stderrPath: paths.stderrPath,
 		...(request.background ? { background: true } : {}),
 		...(request.description ? { description: request.description } : {}),
+		// Resolved child config (project overlay + per-invocation + parent) —
+		// recorded statically at creation so the receipt shows exactly what
+		// the child was launched with.
+		...(request.childConfig ? { childConfig: request.childConfig } : {}),
 	};
 	atomicWriteJson(paths.metadataPath, metadata);
 

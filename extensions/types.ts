@@ -97,6 +97,49 @@ export const EMPTY_USAGE: DelegateUsage = {
 	turns: 0,
 };
 
+/**
+ * Child configuration keys accepted by the project overlay
+ * (`<projectRoot>/.pi/delegate/config.json`). Validated field-by-field
+ * in config.ts; unknown keys are diagnosed and dropped.
+ */
+export interface ChildConfig {
+	/** Resolved child model ("provider/model-id"). */
+	model?: string;
+	/** Child thinking level (e.g. "high"). Inherits the parent when absent. */
+	thinking?: string;
+	/** Tool allowlist (restricted to registered parent tools at resolution time). */
+	tools?: string[];
+	/** Approve the project trust prompt (default: inherit the parent's trust). */
+	trustProject?: boolean;
+	/** Execution context tier. "standard" (default) keeps skills/templates/themes. */
+	context?: "standard" | "minimal";
+}
+
+/**
+ * The child config as resolved for one run: every value the runner needs,
+ * plus where the model came from and any field-level diagnostics.
+ * Recorded in the receipt metadata so the resolved shape is inspectable
+ * after the fact.
+ */
+export interface ResolvedChildConfig extends ChildConfig {
+	/** Where the resolved child model came from. */
+	modelSource?: "per-invocation" | "project" | "parent";
+	/** Execution context tier (defaults to "standard"). */
+	context: "standard" | "minimal";
+	/** Field-level diagnostics from validation/resolution (unknown tool names, dropped values). */
+	diagnostics?: string[];
+}
+
+/** Live child state observed from the child's `get_state` RPC response. */
+export interface ChildLiveState {
+	/** Live child model as "provider/id" (null when the child reports no model). */
+	model?: string;
+	/** Live child thinking level (from get_state, tolerating effort aliases). */
+	thinking?: string;
+	/** Live child streaming flag. */
+	isStreaming?: boolean;
+}
+
 export type RunSource = "tool" | "command";
 
 /** Project-wide config path: `<projectRoot>/.pi/delegate/config.json`. */
@@ -121,6 +164,8 @@ export interface DelegateRequest {
 	projectRoot?: string;
 	/** R3: resume a prior run's child session (its session file is re-entered). */
 	resumeFrom?: string;
+	/** Resolved child config (project overlay + per-invocation + parent), filled by the adapter. */
+	childConfig?: ResolvedChildConfig;
 	/** R8: run as a background delegation (non-blocking tool call). */
 	background?: boolean;
 	/** R8: 3–6-word purpose summary, required when background. */
@@ -152,6 +197,8 @@ sessionPath?: string;
 	/** R22: validated 3–6-word purpose summary (required for every delegation;
 	 * returned inline in the foreground result header). */
 	description?: string;
+	/** Resolved child configuration the run was launched with (receipt copy). */
+	childConfig?: ResolvedChildConfig;
 	transcriptPath: string;
 	stderrPath: string;
 	displayItems: DelegateDisplayItem[];
@@ -241,6 +288,8 @@ export interface RunMetadataV1 {
 	background?: boolean;
 	/** R8: validated 3–6-word purpose summary (background runs). */
 	description?: string;
+	/** Resolved child configuration this run was launched with. */
+	childConfig?: ResolvedChildConfig;
 }
 
 export interface TranscriptRecordV1 {
@@ -496,6 +545,12 @@ export interface DelegateApplication {
 	 * the terminal state. */
 	runBackground(request: DelegateRequest): { error: DelegateRunResult } | { handle: BackgroundRunHandle };
 	cancel(runId?: string): Promise<CancelResult>;
+	/** Host/TUI hooks: live-child steering + state (get_state) — all best-effort. */
+	requestChildState(): void;
+	activeRunChildState(): ChildLiveState | undefined;
+	steerActiveRun(message: string): { ok: true } | { ok: false; error: string };
+	/** The session's active foreground run id (for peek/view wiring). */
+	activeRunId(): string | null;
 	inspect(runId?: string, includeTranscript?: boolean): RunInspection;
 	doctor(): DoctorReport;
 	getStatus(activeTools: string[] | "degraded", projectRoot?: string): DelegateStatus;

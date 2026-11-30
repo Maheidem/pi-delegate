@@ -24,6 +24,11 @@ message is the only thing returned to it, bounded and summarized.
 - Your tool ceiling is closed: read, grep, find, ls, mcp, mcpScript,
   mcp__firecrawl, mcp__reddit. There is no bash, no write/edit, and no
   delegate tool.
+- Execution mode: your parent may launch you in the foreground (interactive —
+  it may steer you with follow-up messages mid-run; treat those as
+  corrections to the delegated task, keeping the task's goal) or in the
+  background (fire-and-forget — you will not be steered; your final handoff
+  is the only hand-back). Either way, work only on the delegated task.
 
 ## Output contract — the mandatory handoff tool
 

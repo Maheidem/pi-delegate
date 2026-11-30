@@ -43,6 +43,28 @@ To try a local checkout without an install, run `pi -e ./extensions/index.ts` in
 
 Any unrecognized first word is shorthand for `run general …`.
 
+### Picking the execution mode (foreground vs background)
+
+Both modes delegate the same task to the same child; the difference is only
+how you get the result back:
+
+- **Foreground** (`background: false`, `/delegate fg …`) — the call blocks
+  this turn until the child finishes, and the live panel accepts follow-up
+  messages (enter → steer the child; x → arm cancel). Use it when the very
+  next step depends on the result, or you want to nudge the child
+  interactively.
+- **Background** (`background: true`, the default for the `delegate` tool
+  and `/delegate bg …`) — the call returns a runId immediately and the
+  terminal report arrives later as a message. Use it for independent
+  parallel work, long-running exploration, or work that finishes after you
+  continue.
+
+Always pass `description` (3–6 words) for every delegation, foreground
+included. Use `delegate_send` to correct or redirect a **live** run — never
+`resumeFrom` for corrections; reserve `resumeFrom` for finished runs whose
+work you want to continue in the same session. When in doubt, choose
+background.
+
 ### Terminal UI (v0.3.0)
 
 One centralized experience built on the `SettingsPanel` of
@@ -279,6 +301,43 @@ never free text we hope has the right shape:
   extension version. Extensions load at session start: newer installs only
   apply after `/reload` in that session — the version line makes a stale
   copy self-evident instead of indistinguishable from a regression.
+
+### Project-wide child config (v0.9.0)
+
+A project file `<project>/.pi/delegate/config.json` may also pin **how the
+child is launched** — the `child` object (all keys optional):
+
+```json
+{
+  "child": {
+    "model": "proj/model-id",
+    "thinking": "high",
+    "tools": ["read", "grep", "bash"],
+    "trustProject": false,
+    "context": "standard"
+  }
+}
+```
+
+Resolution order — **per-invocation > project > parent**:
+
+- the `delegate` tool's `model` / `thinking` parameters beat everything;
+- the project `child` block otherwise overrides the parent's current model
+  and thinking level;
+- `tools` replaces the role's closed ceiling (the child still always gets
+  `handoff`, and `ask_parent` when the background ask channel is enabled);
+  names the parent session does not register are dropped with a diagnostic,
+  never silently enabled;
+- `context: "minimal"` passes `--no-skills --no-prompt-templates --no-themes`
+  to the child; **the default is standard** (project skills, prompt
+  templates and themes are kept);
+- `trustProject` overrides the parent session's approval state for the child.
+
+The `child` block is **project-only**: the user config never carries it
+(an attempt to put it there is diagnosed as an unknown, ignored key). A
+corrupt project file never breaks a delegation — the user config wins and
+corruption is diagnosed. Tool details and `/delegate doctor` show the
+resolved shape (model source, thinking, tools, context, trust).
 
 ## Configuration
 

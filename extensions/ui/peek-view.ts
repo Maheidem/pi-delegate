@@ -9,6 +9,7 @@ import { truncateToWidth, visibleWidth, matchesKey, type Component } from "@eare
 import type { Theme, KeybindingsManager, ThemeColor } from "@earendil-works/pi-coding-agent";
 import { frameHeight, padToFrame } from "@maheidem/pi-panel-kit";
 import type { PanelSnapshot } from "@maheidem/pi-panel-kit";
+import type { ChildLiveState, ResolvedChildConfig } from "../types.ts";
 
 export interface PeekViewState {
 	/** Header: run id + state/model. */
@@ -19,6 +20,10 @@ export interface PeekViewState {
 	lines: string[];
 	/** True while the run is still active (enables follow). */
 	live: boolean;
+	/** Live child state from the last answered get_state (best-effort). */
+	childLive?: ChildLiveState;
+	/** The resolved pin this run was launched with (receipt copy). */
+	childPinned?: ResolvedChildConfig;
 }
 
 export interface PeekViewHost {
@@ -112,9 +117,26 @@ export class PeekView implements Component {
 		const content = [...Array<string>(Math.max(0, CONTENT_ROWS - window.length)).fill(""), ...window];
 
 		const counts = [start > 0 ? `↑${start}` : "", end < total ? `↓${total - end}` : ""].filter(Boolean).join(" ");
+		const childLine = ((): string => {
+			const live = s.childLive;
+			const pinned = s.childPinned;
+			if (live?.model) {
+				const parts = [`child: ${live.model}`, "(live)"];
+				if (live.thinking) parts.push(`thinking ${live.thinking}`);
+				if (live.isStreaming) parts.push("streaming");
+				return parts.join(" · ");
+			}
+			if (pinned?.model) {
+				const parts = [`child: ${pinned.model}`];
+				parts.push(pinned.modelSource === "per-invocation" || pinned.modelSource === "project" ? "(pinned)" : "(inherited)");
+				if (pinned.thinking) parts.push(`thinking ${pinned.thinking}`);
+				return parts.join(" · ");
+			}
+			return "";
+		})();
 		const status = s.live
-			? `● live — following · j/k scroll · f re-follow · q close${counts ? ` · ${counts}` : ""}`
-			: `final — ${total} event(s) · j/k scroll · q close${counts ? ` · ${counts}` : ""}`;
+			? `● live — ${childLine ? `${childLine} · ` : ""}following · j/k scroll · f re-follow · q close${counts ? ` · ${counts}` : ""}`
+			: `final — ${total} event(s)${childLine ? ` · ${childLine}` : ""}${counts ? ` · ${counts}` : ""} · j/k scroll · q close`;
 
 		// Frame arithmetic through the canonical helper: the window is the
 		// grammar's detail block; the summary row occupies the grammar's

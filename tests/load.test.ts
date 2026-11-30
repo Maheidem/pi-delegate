@@ -120,3 +120,25 @@ test("load: every registered tool (parent + child + ask_parent) has a non-empty 
 		assert.ok(typeof def.promptSnippet === "string" && def.promptSnippet.trim().length > 0, `tool ${def.name} has no promptSnippet`);
 	}
 });
+
+// Item 4: the tool's description + guidelines carry the fg/bg decision
+// criteria so the parent model picks the right mode per call.
+test("load: delegate tool description states the foreground/background decision criteria", async () => {
+	process.env.PI_DELEGATE_AGENT_DIR = isolatedAgentDir();
+	const factory = await loadFactory();
+	const pi = mockPi();
+	(factory as (pi: unknown) => void)(pi);
+	const def = pi.toolDefs.find((d: { name: string }) => d.name === "delegate") as any;
+	assert.ok(def, "delegate tool registered");
+	assert.ok(typeof def.description === "string" && def.description.length > 0, "has a description");
+	const desc = def.description.toLowerCase();
+	assert.ok(desc.includes("foreground") && desc.includes("background"), "foreground vs background");
+	assert.ok(/next step|interactive/.test(desc), "foreground criterion (next step / interactive nudge)");
+	assert.ok(/independent|parallel|exploration|finishes after/.test(desc), "background criterion (independent work)");
+	assert.ok(typeof def.promptGuidelines === "object" && Array.isArray(def.promptGuidelines), "has promptGuidelines");
+	const guidelines = (def.promptGuidelines as string[]).join("\n").toLowerCase();
+	assert.ok(guidelines.includes("foreground") && guidelines.includes("background"), "guidelines name both modes");
+	assert.ok(guidelines.includes("delegate_send"), "guidelines say to correct a live run with delegate_send");
+	assert.ok(/never resumefrom|never `resumefrom`|resumefrom for corrections/.test(guidelines) || guidelines.includes("correct or redirect"), "guidelines warn against resumeFrom for corrections");
+	assert.ok(guidelines.includes("3–6-word") || guidelines.includes("3-6-word") || guidelines.includes("3–6 word"), "guidelines require the 3–6-word description");
+});

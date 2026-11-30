@@ -19,9 +19,8 @@ import {
 	type ExtensionCommandContext,
 	type ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
-import { Text } from "@earendil-works/pi-tui";
 
-import { CONFIG_PATH, formatDuration, loadConfig, parseDuration, saveConfig } from "./config.ts";
+import { CONFIG_PATH, formatDuration, loadConfig, parseDuration, resolveChildConfig, saveConfig } from "./config.ts";
 import { COMMAND_NAME } from "./metadata.ts";
 import * as fsSync from "node:fs";
 import { delegateVersion } from "./version.ts";
@@ -33,9 +32,11 @@ import { STRICT_OVERLAY, STRICT_ACTIVE_TOOLS, syncStrictToolSet, resetBlockedCou
 import { DelegateApplicationImpl } from "./application.ts";
 import { DELEGATE_MODE_CUSTOM_TYPE } from "./types.ts";
 import type {
+	ChildLiveState,
 	DelegateDetails,
 	DelegateRequest,
 	DelegateRunResult,
+	ResolvedChildConfig,
 	RunAttemptResult,
 	RunStreamUpdate,
 	SessionEntryLike,
@@ -45,6 +46,7 @@ import { shortModel, formatTokens, formatCost, stateGlyph, progressBar, projectV
 import { renderToolCallCard, renderToolPlainCard, renderToolResultCard, type ToolCardLine } from "@maheidem/pi-panel-kit";
 import { RunningView, type RunningViewState } from "./ui/running-view.ts";
 import { PeekView } from "./ui/peek-view.ts";
+import { EventCard, eventCardSpec } from "./ui/event-card.ts";
 import { FeedRing, feedEventsFromTranscript, renderFeedEvents } from "./transcript-feed.ts";
 import {
 	BackgroundManager,
@@ -308,22 +310,43 @@ export default function delegateExtension(pi: ExtensionAPI) {
 		source: "tool" | "command",
 		ctx: ExtensionContext,
 		timeoutMs?: number,
-		extras?: { model?: string; resumeFrom?: string; background?: boolean; description?: string },
-	): DelegateRequest => ({
-		task,
-		role,
-		source,
-		cwd: ctx.cwd ?? process.cwd(),
-		parentModel: modelString(ctx),
-		thinkingLevel: thinkingOf(ctx),
-		projectTrusted: ctx.isProjectTrusted(),
-		projectRoot: ctx.cwd ?? process.cwd(),
-		...(timeoutMs !== undefined ? { timeoutMs } : {}),
-		...(extras?.model ? { model: extras.model } : {}),
-		...(extras?.resumeFrom ? { resumeFrom: extras.resumeFrom } : {}),
-		...(extras?.background ? { background: true } : {}),
-		...(extras?.description ? { description: extras.description } : {}),
-	});
+		extras?: { model?: string; thinking?: string; resumeFrom?: string; background?: boolean; description?: string },
+	): DelegateRequest => {
+		const parentModel = modelString(ctx);
+		const parentThinking = thinkingOf(ctx);
+		const projectRoot = ctx.cwd ?? process.cwd();
+		// Resolution: per-invocation (tool arg) > project child config > parent's current.
+		let registeredTools: string[] | undefined;
+		try {
+			registeredTools = pi.getAllTools().map((t: { name: string }) => t.name);
+		} catch {
+			registeredTools = undefined;
+		}
+		const childConfig = resolveChildConfig({
+			perInvocation: extras ? { model: extras.model, thinking: extras.thinking } : undefined,
+			baseConfig: config,
+			projectRoot,
+			parentModel,
+			parentThinking,
+			registeredTools,
+		});
+		return {
+			task,
+			role,
+			source,
+			cwd: projectRoot,
+			parentModel,
+			thinkingLevel: parentThinking,
+			projectTrusted: ctx.isProjectTrusted(),
+			projectRoot,
+			...(timeoutMs !== undefined ? { timeoutMs } : {}),
+			...(extras?.model ? { model: extras.model } : {}),
+			...(extras?.resumeFrom ? { resumeFrom: extras.resumeFrom } : {}),
+			...(extras?.background ? { background: true } : {}),
+			...(extras?.description ? { description: extras.description } : {}),
+			childConfig,
+		};
+	};
 
 	const refreshDoctor = (ctx: ExtensionContext) => {
 		try {
@@ -443,6 +466,11 @@ export default function delegateExtension(pi: ExtensionAPI) {
 				"Optional child model pin as 'provider/model-id'. Without it the child silently inherits the parent's CURRENT model — " +
 				"if the parent switches models mid-session (e.g. a usage-limit fallback), children follow. Pin this for model-sensitive work.",
 		})),
+		thinking: Type.Optional(Type.String({
+			description:
+				"Optional child thinking level (e.g. 'off', 'low', 'medium', 'high', 'xhigh'). Without it the child inherits the parent's level. " +
+				"Overrides the project child config's thinking pin.",
+		})),
 		resumeFrom: Type.Optional(Type.String({
 			description:
 				"Resume a prior run's durable child session: pass its runId. The new child re-enters that exact context " +
@@ -467,21 +495,22 @@ export default function delegateExtension(pi: ExtensionAPI) {
 			"Delegate a self-contained subtask to an isolated child Pi session with a bounded final handoff. " +
 			"Roles: general (implementation, write-capable) and research (read-only web research via Firecrawl, optionally supplemented by Reddit). " +
 			"The child does not see parent history; include all objective, relevant paths, constraints, and acceptance criteria in the task. " +
-		"Background is the default execution mode; use background: false only when the very next step depends on the result.",
+			"Execution mode you choose per call: foreground (background: false) — the very next step depends on the result, or you want to nudge the child interactively; background (default) — independent parallel work, long-running exploration, or work that finishes after you continue. " +
+			"Always pass a 3–6-word description.",
 		promptSnippet: "Delegate a bounded subtask (implementation or research) to an isolated child session",
 		promptGuidelines: [
 			"Use delegate autonomously when a bounded subtask would consume substantial parent context, benefits from a specialist tool ceiling, or needs independent verification.",
 			"Pass the objective, relevant paths, constraints, and acceptance criteria in the delegate task text; the child cannot see parent history.",
 			"Do not use delegate for trivial one-step work, or when most of the parent history would have to be copied into the task.",
 			"Parallel delegate calls are fine: they queue and run back-to-back (one child at a time) — every call gets a real result; do not re-issue on 'queue full', wait for the in-flight results instead.",
-			"Background is the DEFAULT execution mode (an absent background parameter follows the configured default, normally background): the call returns a runId immediately and the terminal report arrives later as a message. Check progress with delegate_status; do not wait inline.",
-			"Use foreground (background: false) ONLY when the very next step depends on the delegation's result; the call then blocks this turn until the child finishes.",
+			"Pick the execution mode by what the next step needs: FOREGROUND (background: false) when the very next step depends on the child's result or you want to nudge it interactively — the foreground panel accepts follow-up messages via enter; BACKGROUND (the default) for independent parallel work, long-running exploration, or work that finishes after you continue. When in doubt, choose background.",
+			"Background is the default: the call returns a runId immediately and the terminal report arrives later as a message; check progress with delegate_status and do not wait inline.",
 			"A 3–6-word description is REQUIRED for every delegation, foreground included.",
 			"Treat background terminal reports as internal work events: acknowledge them to the user with at most one line; do not re-narrate the handoff unless material.",
 			"On E_BACKGROUND_FULL, do not re-issue the task: check delegate_status and wait for terminal reports to free slots.",
-			"Steer live background runs with delegate_send (course corrections apply at the child's next model call); reserve resumeFrom for finished runs.",
+			"Use delegate_send to correct or redirect a LIVE run (course corrections apply at the child's next model call) — never resumeFrom for corrections; reserve resumeFrom for finished runs whose work you want to continue in the same session.",
 			"A timed-out run leaves a partialHandoff, a git checkpoint and a resumable child session: pass resumeFrom: <runId> to continue in the same context instead of re-explaining, and inspect the receipt's gitDelta before repairing anything.",
-			"Pin model: 'provider/model-id' when the child must not silently follow the parent's current model (e.g. after a mid-session model fallback).",
+			"Pin model: 'provider/model-id' when the child must not silently follow the parent's current model (e.g. after a mid-session model fallback). Pin thinking (optional) to fix the child's thinking level; without it the child inherits the parent's level.",
 			"For long validation/benchmark subtasks set timeout to at least 2x the longest expected single tool call.",
 			"While delegation mode is active, all substantive work and verification must use delegate; the parent is coordination-only.",
 		],
@@ -501,6 +530,7 @@ export default function delegateExtension(pi: ExtensionAPI) {
 				}
 			}
 			const modelExtra = typeof params.model === "string" && params.model.trim() ? params.model.trim() : undefined;
+			const thinkingExtra = typeof params.thinking === "string" && params.thinking.trim() ? params.thinking.trim() : undefined;
 			const resumeExtra = typeof params.resumeFrom === "string" && params.resumeFrom.trim() ? params.resumeFrom.trim() : undefined;
 
 			// R22: description is required for EVERY delegation (both modes) —
@@ -528,6 +558,7 @@ export default function delegateExtension(pi: ExtensionAPI) {
 				}
 				const request = buildRequest(params.task, params.role ?? config.defaultRole, "tool", ctx, timeoutMs, {
 					model: modelExtra,
+					thinking: thinkingExtra,
 					resumeFrom: resumeExtra,
 					background: true,
 					description: desc.value,
@@ -558,6 +589,7 @@ export default function delegateExtension(pi: ExtensionAPI) {
 
 			const request = buildRequest(params.task, params.role ?? config.defaultRole, "tool", ctx, timeoutMs, {
 				model: modelExtra,
+				thinking: thinkingExtra,
 				resumeFrom: resumeExtra,
 				description: desc.value,
 			});
@@ -640,6 +672,14 @@ export default function delegateExtension(pi: ExtensionAPI) {
 			// Expanded: identity + canonical summary + resume hint.
 			const summary = formatRunSummary(result as unknown as DelegateRunResult);
 			const detailLines: ToolCardLine[] = [];
+			if (d.childConfig) {
+				const bits: string[] = [];
+				if (d.childConfig.model) bits.push(`model ${d.childConfig.model}${d.childConfig.modelSource ? ` (${d.childConfig.modelSource === "per-invocation" ? "pinned" : d.childConfig.modelSource === "project" ? "project pin" : "inherited"})` : ""}`);
+				if (d.childConfig.thinking) bits.push(`thinking ${d.childConfig.thinking}`);
+				if (d.childConfig.tools !== undefined) bits.push(`tools ${d.childConfig.tools.length ? d.childConfig.tools.join(", ") : "(none — handoff only)"}`);
+				if (d.childConfig.context) bits.push(`context ${d.childConfig.context}`);
+				if (bits.length) detailLines.push({ text: `  child: ${bits.join(" · ")}` });
+			}
 			if (d.sessionPath && d.state !== "succeeded") detailLines.push({ text: `  resume: resumeFrom ${d.runId}` });
 			if (d.transcriptPath) detailLines.push({ text: `  transcript: ${d.transcriptPath}` });
 			return renderToolResultCard(theme, {
@@ -857,7 +897,7 @@ export default function delegateExtension(pi: ExtensionAPI) {
 
 	// ── R15/R17/R18: question + note renderers (? asks / ℹ note) ──────────
 
-	pi.registerMessageRenderer(CHILD_QUESTION_TYPE, (message: { content?: string | unknown[]; details?: unknown }) => {
+	pi.registerMessageRenderer(CHILD_QUESTION_TYPE, (message: { content?: string | unknown[]; details?: unknown }, _options: unknown, theme: any) => {
 		const d = (message.details ?? {}) as { runId?: string; description?: string; topic?: string };
 		const raw = message.content;
 		const text =
@@ -866,10 +906,12 @@ export default function delegateExtension(pi: ExtensionAPI) {
 			: "";
 		const parts = text.split("\n\n");
 		const body = parts.length > 2 ? parts.slice(2).join("\n\n") : text;
-		return new Text(`? background ${(d.runId ?? "?").slice(-12)}${d.description ? ` · ${d.description}` : ""}: asks (${d.topic ?? "?"})\n\n${body}`, 0, 0);
+		const text2 = `? background ${(d.runId ?? "?").slice(-12)}${d.description ? ` · ${d.description}` : ""}: asks (${d.topic ?? "?"})\n\n${body}`;
+		const spec = eventCardSpec(text2);
+		return new EventCard(theme, spec ?? { label: text2, bodyLines: [] });
 	});
 
-	pi.registerMessageRenderer(CHILD_NOTE_TYPE, (message: { content?: string | unknown[]; details?: unknown }) => {
+	pi.registerMessageRenderer(CHILD_NOTE_TYPE, (message: { content?: string | unknown[]; details?: unknown }, _options: unknown, theme: any) => {
 		const d = (message.details ?? {}) as { runId?: string; description?: string; topic?: string };
 		const raw = message.content;
 		const text =
@@ -878,43 +920,51 @@ export default function delegateExtension(pi: ExtensionAPI) {
 			: "";
 		const parts = text.split("\n\n");
 		const body = parts.length > 2 ? parts.slice(2).join("\n\n") : text;
-		return new Text(`ℹ background ${(d.runId ?? "?").slice(-12)}${d.description ? ` · ${d.description}` : ""}: note (${d.topic ?? "?"})\n\n${body}`, 0, 0);
+		const text2 = `ℹ background ${(d.runId ?? "?").slice(-12)}${d.description ? ` · ${d.description}` : ""}: note (${d.topic ?? "?"})\n\n${body}`;
+		const spec = eventCardSpec(text2);
+		return new EventCard(theme, spec ?? { label: text2, bodyLines: [] });
 	});
 
 	// ── Handoff custom message renderer (§6.4) ─────────────────────────────
 
-	pi.registerMessageRenderer(HANDOFF_CUSTOM_TYPE, (message: { content?: string | unknown[]; details?: unknown }) => {
+	pi.registerMessageRenderer(HANDOFF_CUSTOM_TYPE, (message: { content?: string | unknown[]; details?: unknown }, _options: unknown, theme: any) => {
 		const d = (message.details ?? {}) as { runId?: string; role?: string; state?: string };
 		const raw = message.content;
 		const text =
 			typeof raw === "string" ? raw
 			: Array.isArray(raw) ? raw.map((b) => (b as { text?: string })?.text ?? "").join("\n")
 			: "";
-		return new Text(`[delegate ${d.runId ?? "?"} · ${d.role ?? "?"} · ${d.state ?? "?"}]\n\n${text}`, 0, 0);
+		const text2 = `[delegate ${d.runId ?? "?"} · ${d.role ?? "?"} · ${d.state ?? "?"}]\n\n${text}`;
+		const spec = eventCardSpec(text2);
+		return new EventCard(theme, spec ?? { label: text2, bodyLines: [] });
 	});
 
 	// ── R23: progress renderer (neutral ● glyph, classification stripped) ───
 
-	pi.registerMessageRenderer(PROGRESS_TYPE, (message: { content?: string | unknown[]; details?: unknown }) => {
+	pi.registerMessageRenderer(PROGRESS_TYPE, (message: { content?: string | unknown[]; details?: unknown }, _options: unknown, theme: any) => {
 		const d = (message.details ?? {}) as { runId?: string; description?: string };
 		const raw = message.content;
 		const text =
 			typeof raw === "string" ? raw
 			: Array.isArray(raw) ? raw.map((b) => (b as { text?: string })?.text ?? "").join("\n")
 			: "";
-		return new Text(progressDisplay(text, d), 0, 0);
+		const text2 = progressDisplay(text, d);
+		const spec = eventCardSpec(text2);
+		return new EventCard(theme, spec ?? { label: text2, bodyLines: [] });
 	});
 
 	// ── R15: background result renderer (neutral glyph+word, no model-only text)
 
-	pi.registerMessageRenderer(BACKGROUND_RESULT_TYPE, (message: { content?: string | unknown[]; details?: unknown }) => {
+	pi.registerMessageRenderer(BACKGROUND_RESULT_TYPE, (message: { content?: string | unknown[]; details?: unknown }, _options: unknown, theme: any) => {
 		const d = (message.details ?? {}) as { runId?: string; state?: string; description?: string };
 		const raw = message.content;
 		const text =
 			typeof raw === "string" ? raw
 			: Array.isArray(raw) ? raw.map((b) => (b as { text?: string })?.text ?? "").join("\n")
 			: "";
-		return new Text(backgroundResultDisplay(text, d), 0, 0);
+		const text2 = backgroundResultDisplay(text, d);
+		const spec = eventCardSpec(text2);
+		return new EventCard(theme, spec ?? { label: text2, bodyLines: [] });
 	});
 
 	// ── Command execution ───────────────────────────────────────────────────
@@ -953,6 +1003,7 @@ export default function delegateExtension(pi: ExtensionAPI) {
 				phase: "starting",
 				elapsedMs: 0,
 				feedLines: [],
+				...(request.childConfig ? { childPinned: request.childConfig } : {}),
 			};
 			// Live feed: every child event lands in the ring; the panel renders
 			// the bounded tail on each host refresh (1 s + event-driven).
@@ -994,11 +1045,21 @@ export default function delegateExtension(pi: ExtensionAPI) {
 			}
 			viewState.hardMs = hardMs;
 			let refreshTimer: ReturnType<typeof setInterval> | undefined;
+			// get_state: ask the child for its live state on first render and every
+			// ~5 s after — best-effort, never blocks the UI.
+			let stateRequestedAt = 0;
+			const requestState = () => {
+				stateRequestedAt = Date.now();
+				app.requestChildState();
+			};
 			const outcome = await ctx.ui.custom<{ cancelled?: boolean } | undefined>(
 				(tui, theme, keybindings, done) => {
+					requestState();
 					refreshTimer = setInterval(() => {
 						viewState.elapsedMs = feedStartMs ? Date.now() - feedStartMs : viewState.elapsedMs;
 						viewState.feedLines = feedLines();
+						viewState.childLive = app.activeRunChildState();
+						if (Date.now() - stateRequestedAt >= 5000) requestState();
 						tui.requestRender();
 					}, 1000);
 					return new RunningView({
@@ -1006,8 +1067,10 @@ export default function delegateExtension(pi: ExtensionAPI) {
 						keybindings,
 						state: () => {
 							viewState.feedLines = feedLines();
+							viewState.childLive = app.activeRunChildState();
 							return viewState;
 						},
+						onSteer: (message: string) => app.steerActiveRun(message),
 						done,
 					});
 				},
@@ -1156,13 +1219,48 @@ export default function delegateExtension(pi: ExtensionAPI) {
 			"delegate_status tool; the dashboard shows live background runs.",
 		].join("\n");
 
-	const doctorText = (): string => {
+	const childConfigSummary = (cc: ResolvedChildConfig | undefined): string | null => {
+		if (!cc) return null;
+		const parts: string[] = [];
+		if (cc.model) {
+			const sourceLabel = cc.modelSource === "per-invocation" ? "pinned" : cc.modelSource === "project" ? "pinned by project" : "inherited";
+			parts.push(`${cc.model} (${sourceLabel})`);
+		}
+		if (cc.thinking) parts.push(`thinking ${cc.thinking}`);
+		if (cc.tools !== undefined) parts.push(`tools: ${cc.tools.length ? cc.tools.join(", ") : "(none — handoff only)"}`);
+		parts.push(`context ${cc.context ?? "standard"}`);
+		if (cc.trustProject !== undefined) parts.push(`trust: ${cc.trustProject ? "approved" : "declined"}`);
+		return parts.join(" · ");
+	};
+
+	const doctorText = (ctx?: ExtensionCommandContext | ExtensionContext): string => {
 		const report = app.doctor();
 		const lines = [
 			`[delegate doctor] ${report.ok ? "OK" : "ISSUES FOUND"}`,
 			`version: v${delegateVersion()} (loaded at session start; /reload picks up newer installs)`,
 		];
 		for (const c of report.checks) lines.push(`  ${c.status === "ok" ? "✓" : c.status === "warning" ? "!" : "✗"} ${c.name}: ${c.detail}`);
+		// Resolved child config (project overlay + per-invocation > parent):
+		// shows the shape the next delegation will actually run with.
+		if (ctx) {
+			try {
+				const parentModel = modelString(ctx as ExtensionContext);
+				let registeredTools: string[] | undefined;
+				try { registeredTools = pi.getAllTools().map((t: { name: string }) => t.name); } catch { registeredTools = undefined; }
+				const childCfg = resolveChildConfig({
+					baseConfig: config,
+					projectRoot: ctx.cwd ?? process.cwd(),
+					parentModel,
+					parentThinking: thinkingOf(ctx as ExtensionContext),
+					registeredTools,
+				});
+				const summary = childConfigSummary(childCfg);
+				if (summary) lines.push(`  child: ${summary}`);
+				if (childCfg.diagnostics?.length) lines.push(`  child diagnostics: ${childCfg.diagnostics.join("; ")}`);
+			} catch {
+				// best-effort display
+			}
+		}
 		return lines.join("\n");
 	};
 
@@ -1173,6 +1271,7 @@ export default function delegateExtension(pi: ExtensionAPI) {
 				`[delegate inspect] ${m.runId}`,
 				`state: ${m.state} · role: ${m.role} · source: ${m.source}`,
 				`model: ${m.model}${m.thinkingLevel ? ` · thinking: ${m.thinkingLevel}` : ""}`,
+			...(m.childConfig ? [`child: ${[m.childConfig.model, m.childConfig.thinking ? `thinking ${m.childConfig.thinking}` : null, m.childConfig.tools !== undefined ? `tools ${m.childConfig.tools.length ? m.childConfig.tools.join(", ") : "(none — handoff only)"}` : null, `context ${m.childConfig.context}`].filter(Boolean).join(" · ")}`] : []),
 				`created: ${m.createdAt}${m.startedAt ? ` · started: ${m.startedAt}` : ""}${m.finishedAt ? ` · finished: ${m.finishedAt}` : ""}`,
 				m.exitCode != null ? `exit: ${m.exitCode}` : "",
 				m.stopReason ? `stopReason: ${m.stopReason}` : "",
@@ -1209,7 +1308,7 @@ export default function delegateExtension(pi: ExtensionAPI) {
 					return;
 				}
 				case "doctor":
-					say(ctx, doctorText());
+					say(ctx, doctorText(ctx));
 					return;
 				case "status":
 					say(ctx, statusText(ctx));
@@ -1357,11 +1456,18 @@ export default function delegateExtension(pi: ExtensionAPI) {
 						live = false;
 					}
 					const { startMs, events } = feedEventsFromTranscript(meta.transcriptPath, { maxEvents: 400 });
+					// Live child state only for the session's ACTIVE foreground run —
+					// background runs have no runner handle in this session, and a
+					// finished run's receipt copy is honest as "(pinned)".
+					let childLive: ChildLiveState | undefined;
+					try { childLive = app.activeRunId() === id ? app.activeRunChildState() : undefined; } catch { childLive = undefined; }
 					return {
 						title: `${id.slice(-16)} · ${meta.role}${meta.model ? ` · ${shortModel(meta.model)}` : ""} · ${meta.state}`,
 						summary: meta.transcriptPath,
 						lines: renderFeedEvents(events, { startMs: startMs || Date.now(), maxChars: 150 }),
 						live,
+						...(childLive ? { childLive } : {}),
+						...(meta.childConfig ? { childPinned: meta.childConfig } : {}),
 					};
 				};
 				// Live-follow refresh timer; cleared the moment the overlay
@@ -1505,6 +1611,12 @@ export default function delegateExtension(pi: ExtensionAPI) {
 						value: `${r.description}${r.elapsedMs !== undefined ? ` · ${Math.round(r.elapsedMs / 1000)}s` : ""}${r.openTools?.length ? ` · ⏳ ${r.openTools.slice(0, 2).join(",")}` : ""}${r.detached ? " · branch inactive" : ""}`,
 						kind: "info",
 					});
+					rows.push({
+						key: `bg-send-${r.runId}`,
+						label: `Send to ${r.runId.slice(-12)}…`,
+						value: "steer the live child",
+						kind: "action",
+					});
 				}
 				for (const r of bgRecent) {
 					const g = stateGlyph(r.state as never);
@@ -1624,6 +1736,16 @@ export default function delegateExtension(pi: ExtensionAPI) {
 				await openPeek(ctx);
 				continue;
 			}
+			// Interactive: steer a live background run via the existing delegate_send handle.
+			if (action.startsWith("bg-send-")) {
+				const runId = action.slice("bg-send-".length);
+				const message = await ctx.ui.editor(`Steer background run ${runId.slice(-12)}`, "");
+				if (message && message.trim()) {
+					const result = background.send(runId, message.trim());
+					say(ctx, result.ok ? `[delegate] steering message delivered to background run ${runId}.` : `[delegate] ${result.error}`, result.ok ? "info" : "warning");
+				}
+				continue;
+			}
 			// R19: answer a pending child question from the panel.
 			if (action.startsWith("bg-answer-")) {
 				const qRunId = action.slice("bg-answer-".length);
@@ -1668,7 +1790,7 @@ export default function delegateExtension(pi: ExtensionAPI) {
 				continue;
 			}
 			if (action === "doctor") {
-				say(ctx, doctorText());
+				say(ctx, doctorText(ctx));
 				continue;
 			}
 			if (action === "status") {

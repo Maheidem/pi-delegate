@@ -65,7 +65,9 @@ test("ui: RunningView renders width-safe at 80/62/20/1", () => {
 	// At full width the feed is visible: identity, budgets, events.
 	const lines80 = new RunningView({ theme, keybindings, state: runningState, done: () => {} }).render(80);
 	const all80 = lines80.map(strip).join("\n");
-	assert.ok(all80.includes("glm-5.3") && !all80.includes("zai/"), "model echoed (shortModel, provider prefix stripped)");
+	const head = lines80.map(strip).find((l) => l.includes("glm-5.3") && !l.includes("child:")) ?? "";
+	assert.ok(head.includes("glm-5.3") && !head.includes("zai/"), "head model echoed (shortModel, provider prefix stripped)");
+	assert.ok(all80.includes("zai/glm-5.3"), "child-state line echoes the full resolved model");
 	assert.ok(all80.includes("turn 7"), "turn count echoed");
 	assert.ok(all80.includes("npm test"), "feed events rendered");
 	assert.ok(/% of 30m/.test(all80), "hard-cap progress rendered");
@@ -333,4 +335,24 @@ test("feed: content that merely MENTIONS 'error' never renders as failure (del_2
 	assert.ok(lines.some((l) => /✗ bash Command exited with code 2/.test(l)), "real failure renders ✗");
 	assert.ok(lines.some((l) => /✗ edit oldText not found/.test(l)), "result.isError failure renders ✗");
 	assert.ok(lines.some((l) => /✗ grep search failed/.test(l)), "snake_case failure renders ✗");
+});
+
+// ── Phase 3: peek child-state line ───────────────────────────────────
+
+test("ui: PeekView shows the child-state line (live over pinned)", () => {
+	const render = (state: Record<string, unknown>) => {
+		const view = new PeekView({
+			theme,
+			keybindings,
+			state: () => ({ title: "del_… · general · running", summary: "/runs/x.jsonl", lines: [], live: true, ...state } as never),
+			done: () => {},
+		});
+		return view.render(80).map(strip).join("\n");
+	};
+	const live = render({ childLive: { model: "prov/live-model", thinking: "high", isStreaming: true }, childPinned: { model: "prov/pin", modelSource: "project", thinking: "low" } });
+	assert.ok(live.includes("child: prov/live-model") && live.includes("(live)") && live.includes("streaming"), `live child state in the status row: ${live}`);
+	const pinned = render({ childPinned: { model: "prov/pin", modelSource: "project", thinking: "low" } });
+	assert.ok(pinned.includes("child: prov/pin") && pinned.includes("(pinned)") && pinned.includes("low"), `pinned fallback in the status row: ${pinned}`);
+	const none = render({});
+	assert.ok(!none.includes("child: prov"), "no child state known → no line");
 });

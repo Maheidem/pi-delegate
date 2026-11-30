@@ -6,7 +6,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
-import type { RoleName } from "./types.ts";
+import type { ChildConfig, RoleName, ResolvedChildConfig } from "./types.ts";
 import { ROLE_NAMES } from "./types.ts";
 
 export interface DelegateConfigV1 {
@@ -46,6 +46,11 @@ export interface DelegateConfigV1 {
 		timeoutMs: number;
 		maxPerRun: number;
 	};
+	/**
+	 * Project-level child config (from the project overlay only — the user-wide
+	 * file never carries this). Validated field-by-field; defaults to absent.
+	 */
+	child?: ChildConfig;
 }
 
 export const DEFAULT_DELEGATE_CONFIG: DelegateConfigV1 = {
@@ -247,6 +252,131 @@ function applyKnownField(config: DelegateConfigV1, key: string, value: unknown, 
 		max ?? Number.MAX_SAFE_INTEGER,
 		Math.max(min ?? 0, Math.trunc(numeric)),
 	) as never;
+}
+
+/**
+ * Validate a project-overlay `child` object field-by-field. Unknown keys are
+ * diagnosed and dropped; invalid values are dropped with diagnostics; a
+ * non-object is dropped entirely (returns undefined). Never throws.
+ */
+export function validateChildConfig(raw: unknown, diagnostics: string[] = []): ChildConfig | undefined {
+	if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+		if (raw !== undefined && raw !== null) diagnostics.push("child: expected an object, ignored");
+		return undefined;
+	}
+	const record = raw as Record<string, unknown>;
+	const child: ChildConfig = {};
+	for (const key of Object.keys(record)) {
+		const value = record[key];
+		if (key === "model") {
+			if (typeof value === "string" && value.trim()) child.model = value.trim();
+			else diagnostics.push("child.model: expected a non-empty string, ignored");
+		} else if (key === "thinking") {
+			if (typeof value === "string" && value.trim()) child.thinking = value.trim();
+			else diagnostics.push("child.thinking: expected a non-empty string, ignored");
+		} else if (key === "tools") {
+			if (Array.isArray(value)) {
+				const tools: string[] = [];
+				let dropped = 0;
+				for (const item of value) {
+					if (typeof item === "string" && item.trim()) tools.push(item.trim());
+					else dropped += 1;
+				}
+				if (dropped > 0) diagnostics.push(`child.tools: dropped ${dropped} non-string or empty entr${dropped === 1 ? "y" : "ies"}`);
+				child.tools = tools;
+			} else {
+				diagnostics.push("child.tools: expected an array of strings, ignored");
+			}
+		} else if (key === "trustProject") {
+			if (typeof value === "boolean") child.trustProject = value;
+			else diagnostics.push("child.trustProject: expected a boolean, ignored");
+		} else if (key === "context") {
+			if (value === "standard" || value === "minimal") child.context = value;
+			else diagnostics.push("child.context: expected \"standard\" or \"minimal\", ignored");
+		} else {
+			diagnostics.push(`child.${key}: unknown nested key, ignored`);
+		}
+	}
+	return child;
+}
+
+export interface ResolveChildConfigOptions {
+	/** Per-invocation values (tool args) — highest precedence. */
+	perInvocation?: { model?: string; thinking?: string };
+	/** The user-wide base config; the project overlay merges on top of it. */
+	baseConfig?: DelegateConfigV1;
+	/** Project root to read .pi/delegate/config.json from (no overlay when absent). */
+	projectRoot?: string;
+	/** Parent's current model ("provider/model-id"). */
+	parentModel: string;
+	/** Parent's thinking level. */
+	parentThinking?: string;
+	/** Registered parent tool names (unknown child.tools names are dropped with diagnostics). */
+	registeredTools?: readonly string[];
+}
+
+/**
+ * Resolve the effective child config for one run. Resolution order:
+ * per-invocation (tool arg) > project child config > parent's current.
+ * The project overlay supplies the tools allowlist and context/trust
+ * pins; the parent layer supplies the inherited model and thinking.
+ * Unknown tool names are dropped with diagnostics, never thrown.
+ */
+export function resolveChildConfig(options: ResolveChildConfigOptions): ResolvedChildConfig {
+	const diagnostics: string[] = [];
+	let projectChild: ChildConfig | undefined;
+	if (options.projectRoot) {
+		const overlay = applyProjectOverlay(options.baseConfig ?? DEFAULT_DELEGATE_CONFIG, options.projectRoot);
+		projectChild = overlay.child;
+		diagnostics.push(...(overlay.projectDiagnostics ?? []));
+	}
+
+	const perModel = typeof options.perInvocation?.model === "string" ? options.perInvocation.model.trim() : "";
+	const perThinking = typeof options.perInvocation?.thinking === "string" ? options.perInvocation.thinking.trim() : "";
+	const projectModel = projectChild?.model?.trim() ?? "";
+	const parentModel = (options.parentModel ?? "").trim();
+
+	let model: string | undefined;
+	let modelSource: "per-invocation" | "project" | "parent" | undefined;
+	if (perModel) {
+		model = perModel;
+		modelSource = "per-invocation";
+	} else if (projectModel) {
+		model = projectModel;
+		modelSource = "project";
+	} else if (parentModel) {
+		model = parentModel;
+		modelSource = "parent";
+	}
+
+	const projectThinking = projectChild?.thinking?.trim() ?? "";
+	const thinking = perThinking || projectThinking || (options.parentThinking?.trim() || undefined);
+
+	let tools: string[] | undefined;
+	if (projectChild?.tools !== undefined) {
+		if (options.registeredTools) {
+			const registered = new Set(options.registeredTools);
+			const unknown = projectChild.tools.filter((n) => !registered.has(n));
+			if (unknown.length > 0) diagnostics.push(`child.tools: unknown tool name(s) dropped: ${unknown.join(", ")}`);
+			tools = projectChild.tools.filter((n) => registered.has(n));
+		} else {
+			tools = [...projectChild.tools];
+		}
+	}
+
+	const trustProject = projectChild?.trustProject;
+	const context = projectChild?.context ?? "standard";
+
+	const resolved: ResolvedChildConfig = { context };
+	if (model) {
+		resolved.model = model;
+		resolved.modelSource = modelSource;
+	}
+	if (thinking) resolved.thinking = thinking;
+	if (tools !== undefined) resolved.tools = tools;
+	if (trustProject !== undefined) resolved.trustProject = trustProject;
+	if (diagnostics.length > 0) resolved.diagnostics = diagnostics;
+	return resolved;
 }
 
 /** The config file of this extension: `<agent dir>/delegate/config.json`. */
@@ -457,11 +587,12 @@ export function projectConfigPath(projectRoot: string): string {
 export function applyProjectOverlay(
 	base: DelegateConfigV1,
 	projectRoot: string,
-): DelegateConfigV1 & { projectOverrides: string[]; projectSetKeys: string[]; projectCorrupt?: string } {
-	const result: DelegateConfigV1 & { projectOverrides: string[]; projectSetKeys: string[]; projectCorrupt?: string } = {
+): DelegateConfigV1 & { projectOverrides: string[]; projectSetKeys: string[]; projectCorrupt?: string; projectDiagnostics: string[] } {
+	const result: DelegateConfigV1 & { projectOverrides: string[]; projectSetKeys: string[]; projectCorrupt?: string; projectDiagnostics: string[] } = {
 		...base,
 		projectOverrides: [],
 		projectSetKeys: [],
+		projectDiagnostics: [],
 	};
 	const pPath = projectConfigPath(projectRoot);
 	let raw: unknown;
@@ -478,12 +609,25 @@ export function applyProjectOverlay(
 	const known = new Set<string>(Object.keys(DEFAULT_DELEGATE_CONFIG));
 	const overrides: string[] = [];
 	const setKeys: string[] = [];
+	const childDiagnostics: string[] = [];
 	for (const key of Object.keys(record)) {
 		if (key === "schemaVersion") continue;
 		if (!knownKey(key)) continue; // unknown keys in project overlay ignored
 		// File truth: present in the project file counts as set even when the
 		// normalized value equals the base value (the override list would omit it).
 		setKeys.push(key);
+		if (key === "child") {
+			// Project-level child config: validated field-by-field, merged
+			// per-field over the base (only fields present in the file replace).
+			const validated = validateChildConfig(record[key], childDiagnostics);
+			if (validated === undefined) continue; // not an object: dropped entirely
+			const merged: ChildConfig = { ...(base.child ?? {}), ...validated };
+			if (Object.keys(merged).length > 0) {
+				result.child = merged;
+				if (JSON.stringify(merged) !== JSON.stringify(base.child ?? {})) overrides.push("child");
+			}
+			continue;
+		}
 		try {
 			const probe: DelegateConfigV1 = { ...DEFAULT_DELEGATE_CONFIG };
 			applyKnownField(probe, key, record[key]);
@@ -498,11 +642,12 @@ export function applyProjectOverlay(
 	}
 	result.projectOverrides = overrides;
 	result.projectSetKeys = setKeys;
+	if (childDiagnostics.length > 0) result.projectDiagnostics = childDiagnostics;
 	return result;
 }
 
 function knownKey(key: string): boolean {
-	return (Object.keys(DEFAULT_DELEGATE_CONFIG) as string[]).includes(key);
+	return (Object.keys(DEFAULT_DELEGATE_CONFIG) as string[]).includes(key) || key === "child";
 }
 
 /**
@@ -519,10 +664,11 @@ export function loadConfigCascade(
 		return { ...base, projectOverrides: [], projectSetKeys: [] };
 	}
 	const overlay = applyProjectOverlay(base.config, projectRoot);
-	const { projectOverrides, projectSetKeys, projectCorrupt, ...rest } = overlay as unknown as DelegateConfigV1 & {
+	const { projectOverrides, projectSetKeys, projectCorrupt, projectDiagnostics, ...rest } = overlay as unknown as DelegateConfigV1 & {
 		projectOverrides: string[];
 		projectSetKeys: string[];
 		projectCorrupt?: string;
+		projectDiagnostics?: string[];
 	};
 	const config: DelegateConfigV1 = { ...(rest as unknown as DelegateConfigV1) };
 	return {

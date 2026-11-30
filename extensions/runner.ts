@@ -16,11 +16,13 @@ import * as childProcess from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import type {
+	ChildLiveState,
 	DelegateDisplayItem,
 	DelegateError,
 	DelegateErrorCode,
 	DelegateRole,
 	DelegateUsage,
+	ResolvedChildConfig,
 	RunState,
 	RunTerminalState,
 	RunHooks,
@@ -144,6 +146,8 @@ export interface RunnerSpawnRequest {
 	/** R17: ask budget (env to the child; 0/undefined disables ask_parent). */
 	askTimeoutMs?: number;
 	askMaxQuestions?: number;
+	/** Resolved child configuration (project overlay + per-invocation + parent). */
+	childConfig?: ResolvedChildConfig;
 }
 
 /**
@@ -183,7 +187,15 @@ export function buildChildArgs(
 	// ceiling; the delegate extension registers it in child mode. Background
 	// children (R17/R18) also get ask_parent when the ask channel is enabled.
 	const askEnabled = Boolean(req.background && req.askDir && req.askTimeoutMs && req.askTimeoutMs > 0);
-	const toolList = [...role.tools, "handoff", ...(askEnabled ? ["ask_parent"] : [])].join(",");
+	const child = req.childConfig;
+	// Resolved configuration: per-invocation > project overlay > parent.
+	const model = child?.model?.trim() || req.parentModel;
+	const thinking = child?.thinking?.trim() || req.thinkingLevel;
+	// Tool ceiling: the project's child.tools allowlist (intersected with the
+	// registered parent tools by the resolver) replaces the role's tools;
+	// otherwise the role ceiling applies. handoff is always mandatory.
+	const roleTools = child?.tools !== undefined ? [...child.tools] : [...role.tools];
+	const toolList = [...new Set([...roleTools, "handoff", ...(askEnabled ? ["ask_parent"] : [])])].join(",");
 	// R3: the child's session is DURABLE. New runs persist it under the run
 	// store (--session-dir); resumed runs re-enter the prior session file
 	// directly (--session <file>) so a killed run can be continued in the
@@ -194,13 +206,18 @@ export function buildChildArgs(
 	const args: string[] = [
 		"--mode", "rpc",
 		...sessionArgs,
-		"--model", req.parentModel,
+		"--model", model,
 	];
-	if (req.thinkingLevel) args.push("--thinking", req.thinkingLevel);
+	if (thinking) args.push("--thinking", thinking);
 	args.push("--tools", toolList);
-	args.push("--no-skills", "--no-prompt-templates", "--no-themes");
+	// standard context (the default) keeps the child's skills, prompt
+	// templates and themes — only an explicit child.context: "minimal" disables them.
+	if ((child?.context ?? "standard") === "minimal") {
+		args.push("--no-skills", "--no-prompt-templates", "--no-themes");
+	}
 	args.push("--append-system-prompt", role.promptPath);
-	args.push(req.projectTrusted ? "--approve" : "--no-approve");
+	const trust = child?.trustProject ?? req.projectTrusted;
+	args.push(trust ? "--approve" : "--no-approve");
 	const env = buildChildEnv(req, askEnabled);
 	return { args, env, promptId: `delegate:${req.runId}:prompt` };
 }
@@ -371,6 +388,12 @@ export class DelegateRunner {
 	private readonly promptId: string;
 	/** R16: steering sequence (follow_up record ids). */
 	private steerSeq = 0;
+	/** get_state request sequence (state record ids). */
+	private stateSeq = 0;
+	/** get_state ids we sent and are waiting on (stale ids are ignored). */
+	private pendingStateIds = new Set<string>();
+	/** Cached live child state from the last answered get_state (best-effort). */
+	private liveChildState: ChildLiveState | undefined;
 	/** R23: progress-report throttle state + heartbeat timer. */
 	private progressState: ProgressThrottleState = { reportsSent: 0, lastReportAt: 0, startedMs: 0 };
 	private progressTimer: NodeJS.Timeout | null = null;
@@ -394,6 +417,32 @@ export class DelegateRunner {
 
 	get childPid(): number | undefined {
 		return this.child?.pid;
+	}
+
+	/**
+	 * Host/TUI hook: ask the live child for its current state (get_state RPC).
+	 * Best-effort: no child, a finished run, or a failed write simply no-ops.
+	 * The answer is correlated by id and cached; stale ids are ignored.
+	 */
+	requestChildState(): void {
+		if (this.finalizing || this.cancelRequested || this.settled) return;
+		const child = this.child;
+		if (!child || child.killed || child.exitCode !== null) return;
+		this.stateSeq += 1;
+		const id = `delegate:${this.runId}:state:${this.stateSeq}`;
+		if (this.pendingStateIds.size >= 20) this.pendingStateIds.clear();
+		this.pendingStateIds.add(id);
+		try {
+			child.stdin?.write(`${JSON.stringify({ id, type: "get_state" })}\n`);
+			this.noteActivity();
+		} catch {
+			this.pendingStateIds.delete(id);
+		}
+	}
+
+	/** Cached live child state from the last answered get_state (undefined until answered). */
+	getChildState(): ChildLiveState | undefined {
+		return this.liveChildState;
 	}
 
 	/** Spawn and drive the run to a terminal state. */
@@ -599,6 +648,13 @@ export class DelegateRunner {
 		}
 		const cls = classifyRpcRecord(record);
 		switch (cls.kind) {
+			case "state_response":
+				// get_state answer — correlated by id; stale/unknown ids ignored.
+				if (cls.id && this.pendingStateIds.has(cls.id)) {
+					this.pendingStateIds.delete(cls.id);
+					if (cls.ok) this.liveChildState = cls.state;
+				}
+				break;
 			case "prompt_response":
 				if (cls.id === this.promptId || cls.id === "") {
 					if (cls.ok) {
@@ -1147,6 +1203,8 @@ export class DelegateRunner {
 	private finish(state: RunTerminalState, error?: DelegateError, extra?: { handoff?: string; truncated?: boolean; stopReason?: string; usage?: DelegateUsage; partialHandoff?: string }): void {
 		if (this.finalizing) return;
 		this.finalizing = true;
+		// A terminal run can never answer get_state — drop the pending ids.
+		this.pendingStateIds.clear();
 		const finishedAt = new Date().toISOString();
 		const durationMs = this.startedAtMs ? Date.now() - this.startedAtMs : 0;
 		// P3: timeout/cancel terminal states are reached without an explicit
@@ -1340,7 +1398,10 @@ export class DelegateRunner {
 			runId: this.runId,
 			role: this.req.role.name,
 			phase,
-			model: this.req.parentModel,
+			// The RESOLVED child model (per-invocation > project > parent), so
+			// the head/status rows can never show the parent's model for a
+			// pinned child. The receipt's `model` stays the parent model.
+			model: this.req.childConfig?.model?.trim() || this.req.parentModel,
 			openTools: this.openToolNames(),
 			elapsedMs: this.startedAtMs ? now - this.startedAtMs : 0,
 			lastActions: this.lastActions.slice(-5),

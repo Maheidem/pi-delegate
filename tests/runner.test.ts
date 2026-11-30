@@ -810,3 +810,163 @@ test("runner source: safety timers are never unref'd (only progress heartbeat)",
 	const unrefLines = src.split("\n").filter((l) => l.includes(".unref()"));
 	assert.deepEqual(unrefLines.map((l) => l.trim()), ["this.progressTimer.unref();"]);
 });
+
+// ── Project-level child config + standard context (improvement-plan Phase 1/2) ──
+
+test("runner: standard context drops the no-skills/no-themes flags (project context is standard)", async () => {
+	const { buildChildArgs } = await import("../extensions/runner.ts");
+	const { resolveRole } = await import("../extensions/roles.ts");
+	const role = resolveRole("general", "general");
+	const base = {
+		agentDir: "/a", role, task: "t", runId: "del_20260903T000000Z_00000000",
+		parentModel: "p/m", cwd: "/w", projectTrusted: true, registeredTools: [],
+	};
+	// no childConfig → standard context → NO --no-skills / --no-prompt-templates / --no-themes
+	const standard = buildChildArgs(base, role);
+	assert.ok(!standard.args.includes("--no-skills"), "no --no-skills in the default (standard) context");
+	assert.ok(!standard.args.includes("--no-prompt-templates"), "no --no-prompt-templates in the default context");
+	assert.ok(!standard.args.includes("--no-themes"), "no --no-themes in the default context");
+	// explicit standard → same
+	const standard2 = buildChildArgs({ ...base, childConfig: { context: "standard" } }, role);
+	assert.ok(!standard2.args.includes("--no-skills"));
+	// minimal → the flags are back
+	const minimal = buildChildArgs({ ...base, childConfig: { context: "minimal" } }, role);
+	assert.ok(minimal.args.includes("--no-skills"), "minimal context disables skills");
+	assert.ok(minimal.args.includes("--no-prompt-templates"), "minimal context disables prompt templates");
+	assert.ok(minimal.args.includes("--no-themes"), "minimal context disables themes");
+});
+
+test("runner: resolved child config drives model/thinking/tools/trust", async () => {
+	const { buildChildArgs } = await import("../extensions/runner.ts");
+	const { resolveRole } = await import("../extensions/roles.ts");
+	const role = resolveRole("general", "general");
+	const base = {
+		agentDir: "/a", role, task: "t", runId: "del_20260903T000000Z_00000000",
+		parentModel: "parent/model", thinkingLevel: "medium",
+		cwd: "/w", projectTrusted: true, registeredTools: ["read", "grep", "bash"],
+	};
+	const withChild = buildChildArgs({
+		...base,
+		childConfig: {
+			model: "pinned/child",
+			modelSource: "project",
+			thinking: "high",
+			tools: ["read", "grep"],
+			context: "standard",
+			trustProject: false,
+		},
+	}, role);
+	const modelArg = withChild.args[withChild.args.indexOf("--model") + 1];
+	assert.equal(modelArg, "pinned/child", "resolved model wins over the parent model");
+	const thinkingArg = withChild.args[withChild.args.indexOf("--thinking") + 1];
+	assert.equal(thinkingArg, "high", "resolved thinking wins over the parent thinking");
+	const toolsArg = withChild.args[withChild.args.indexOf("--tools") + 1] ?? "";
+	// role ceiling is replaced by the child's allowlist (handoff mandatory)
+	assert.deepEqual(toolsArg.split(",").sort(), ["handoff", "grep", "read"].sort(), `child tools ceiling (${toolsArg})`);
+	assert.ok(withChild.args.includes("--no-approve"), "trustProject: false wins over the parent trust");
+	// role-only (no child tools) → the role ceiling still applies
+	const roleOnly = buildChildArgs({ ...base, childConfig: { context: "standard" } }, role);
+	const roleTools = roleOnly.args[roleOnly.args.indexOf("--tools") + 1] ?? "";
+	assert.ok(roleTools.split(",").includes("bash"), `role tools still in the ceiling (${roleTools})`);
+	// empty tools allowlist → handoff only (+ ask_parent when background)
+	const emptyCeiling = buildChildArgs({ ...base, childConfig: { context: "standard", tools: [] } }, role);
+	const emptyTools = emptyCeiling.args[emptyCeiling.args.indexOf("--tools") + 1] ?? "";
+	assert.deepEqual(emptyTools.split(","), ["handoff"], "empty child tools → handoff only");
+});
+
+test("runner: child config context + trust are NOT re-derived when the parent already trusts", async () => {
+	// a parent-trusted run with no project pin continues to get --approve (today's behavior)
+	const { buildChildArgs } = await import("../extensions/runner.ts");
+	const { resolveRole } = await import("../extensions/roles.ts");
+	const role = resolveRole("general", "general");
+	const base = {
+		agentDir: "/a", role, task: "t", runId: "del_20260903T000000Z_00000000",
+		parentModel: "p/m", cwd: "/w", projectTrusted: true, registeredTools: [],
+	};
+	const args = buildChildArgs(base, role).args;
+	assert.ok(args.includes("--approve"));
+});
+
+// ── Phase 3: steer (follow_up) + get_state live child state ────────────
+
+const FAKE_INTERACTIVE = `
+let buf = "";
+process.stdin.on("data", (c) => {
+  buf += c;
+  const lines = buf.split("\\n"); buf = lines.pop() ?? "";
+  for (const l of lines) {
+    const rec = JSON.parse(l);
+    if (rec.type === "prompt") {
+      process.stdout.write(JSON.stringify({ type: "response", command: "prompt", id: rec.id, success: true }) + "\\n");
+      // stay alive — no message_end, no agent_settled; the test drives steer/state
+    }
+    if (rec.type === "get_state") {
+      process.stdout.write(JSON.stringify({ type: "response", command: "get_state", id: rec.id, success: true, data: { model: { id: "child-model", provider: "child-prov" }, thinkingLevel: "high", isStreaming: false } }) + "\\n");
+    }
+    if (rec.type === "follow_up") {
+      process.stdout.write(JSON.stringify({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "STEERED:" + rec.message }], usage: {}, stopReason: "stop" } }) + "\\n");
+    }
+  }
+});
+`;
+
+async function waitFor(cond: () => boolean, ms = 5000, label = "condition"): Promise<void> {
+	const start = Date.now();
+	while (Date.now() - start < ms) {
+		if (cond()) return;
+		await new Promise((r) => setTimeout(r, 50));
+	}
+	throw new Error(`timed out waiting for ${label}`);
+}
+
+test("runner: get_state caches the live child state (model/thinking/streaming)", async () => {
+	const dir = tmpDir("state-");
+	const { runner } = spawnRunner(dir, FAKE_INTERACTIVE);
+	const runPromise = runner.run();
+	try {
+		await waitFor(() => runner.childPid !== undefined, 5000, "child spawn");
+		runner.requestChildState();
+		await waitFor(() => runner.getChildState()?.model === "child-prov/child-model", 5000, "get_state answer");
+		assert.equal(runner.getChildState()?.thinking, "high");
+		assert.equal(runner.getChildState()?.isStreaming, false);
+	} finally {
+		runner.cancel("cancelled");
+		const outcome = await runPromise;
+		assert.equal(outcome.state, "cancelled");
+	}
+});
+
+test("runner: steer writes a follow_up record the live child answers", async () => {
+	const dir = tmpDir("steer-");
+	const { runner, opened } = spawnRunner(dir, FAKE_INTERACTIVE);
+	const runPromise = runner.run();
+	try {
+		await waitFor(() => runner.childPid !== undefined, 5000, "child spawn");
+		const res = runner.steer("nudge the child");
+		assert.equal(res.ok, true, "steer accepted while live");
+		await waitFor(() => {
+			try {
+				return fs.readFileSync(opened.paths.transcriptPath, "utf8").includes("STEERED:nudge the child");
+			} catch {
+				return false;
+			}
+		}, 5000, "steered reply in the transcript");
+	} finally {
+		runner.cancel("cancelled");
+		const outcome = await runPromise;
+		assert.equal(outcome.state, "cancelled");
+	}
+});
+
+test("runner: steer and get_state are no-ops once the run is finishing", async () => {
+	const dir = tmpDir("done-");
+	const { runner } = spawnRunner(dir, FAKE_INTERACTIVE);
+	const runPromise = runner.run();
+	await waitFor(() => runner.childPid !== undefined, 5000, "child spawn");
+	runner.cancel("cancelled");
+	const outcome = await runPromise;
+	assert.equal(outcome.state, "cancelled");
+	const steerRes = runner.steer("too late");
+	assert.equal(steerRes.ok, false, "steer refused after terminal");
+	assert.ok(/no longer live|no live child/.test((steerRes as { error?: string }).error ?? ""), "terminal steer explains itself");
+});

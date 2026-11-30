@@ -22,6 +22,7 @@ export interface RpcRecord {
 
 export type RpcRecordClassification =
 	| { kind: "prompt_response"; ok: boolean; id: string }
+	| { kind: "state_response"; ok: boolean; id: string; state: { model?: string; thinking?: string; isStreaming?: boolean } }
 	| { kind: "message_end"; stopReason?: string }
 	| { kind: "tool_event"; phase: "start" | "update" | "end"; id?: string; toolName?: string; args?: Record<string, unknown>; result?: { details?: unknown; isError?: boolean; textHead?: string } }
 	| { kind: "agent_settled" }
@@ -135,6 +136,30 @@ export function classifyRpcRecord(record: RpcRecord): RpcRecordClassification {
 	switch (obj.type) {
 		case "response": {
 			const ok = obj.error === undefined && obj.success !== false;
+			if (obj.command === "get_state") {
+				// Live child state (model / thinking / streaming). Tolerates the
+				// effort aliases (effort, reasoningEffort) — get_state exposes
+				// thinkingLevel on this pi version.
+				const data = isArgsObject(obj.data) ? (obj.data as Record<string, unknown>) : {};
+				const modelRec = isArgsObject(data.model) ? (data.model as Record<string, unknown>) : undefined;
+				const provider = modelRec && typeof modelRec.provider === "string" ? modelRec.provider : undefined;
+				const modelId = modelRec && typeof modelRec.id === "string" ? modelRec.id : undefined;
+				const thinking =
+					typeof data.thinkingLevel === "string" ? data.thinkingLevel
+						: typeof data.effort === "string" ? data.effort
+							: typeof data.reasoningEffort === "string" ? data.reasoningEffort
+								: undefined;
+				return {
+					kind: "state_response",
+					ok,
+					id: typeof obj.id === "string" ? obj.id : "",
+					state: {
+						...(provider && modelId ? { model: `${provider}/${modelId}` } : {}),
+						...(thinking ? { thinking } : {}),
+						...(typeof data.isStreaming === "boolean" ? { isStreaming: data.isStreaming } : {}),
+					},
+				};
+			}
 			return { kind: "prompt_response", ok, id: typeof obj.id === "string" ? obj.id : "" };
 		}
 		case "message_end": {
