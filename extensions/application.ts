@@ -43,7 +43,7 @@ import type {
 import { FeedRing, type FeedEvent } from "./transcript-feed.ts";
 import { decodeTranscriptRecord, isTerminalRunState } from "./types.ts";
 import { applyProjectOverlay, clampConfigField, formatDuration, normalizeConfig, parseDuration, projectConfigPath, resolveChildConfig, resolveRunTimeouts, saveConfig, saveProjectConfig, validateChildConfig, type DelegateConfigV1 } from "./config.ts";
-import { EMPTY_USAGE } from "./types.ts";
+import { EMPTY_USAGE, type SteerRecord } from "./types.ts";
 import { isRoleName, resolveRole, rolePromptExists, DELEGATE_ROLES } from "./roles.ts";
 import type { DelegateRole } from "./types.ts";
 import {
@@ -354,10 +354,15 @@ export class DelegateApplicationImpl implements DelegateApplication {
 	}
 
 	/** Host/TUI hook: steer the live child (follow-up message). */
-	steerActiveRun(message: string): { ok: true } | { ok: false; error: string } {
+	steerActiveRun(message: string, source: "user" | "model" = "user"): { ok: true } | { ok: false; error: string } {
 		const runner = this.activeRun?.runner;
 		if (!runner) return { ok: false, error: "no active run to steer" };
-		return runner.steer(message);
+		return runner.steer(message, source);
+	}
+
+	/** Steering messages sent to the active run so far (for the talk screen). */
+	activeRunSteers(): SteerRecord[] {
+		return this.activeRun?.runner.steers() ?? [];
 	}
 
 	/** Advanced knobs for the dashboard's Configure-advanced screen (§ S7). */

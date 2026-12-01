@@ -197,3 +197,41 @@ test("running-view: failed steer flashes the error and keeps the draft", () => {
 	const draftText = lines.find((l) => l.includes("»")) ?? "";
 	assert.ok(draftText.includes("nudge") || draftText.includes("no live child"), `draft or error in the input row: ${draftText}`);
 });
+
+// ── the talk door (the `t` key) ─────────────────────────────────────────────
+function viewWithTalk(events: string[], state: RunningViewState): RunningView {
+	return new RunningView({ theme, keybindings, state: () => state, onTalk: () => events.push("talk"), done: () => events.push("done") });
+}
+
+test("running-view: t with an EMPTY draft opens the talk screen", () => {
+	const events: string[] = [];
+	viewWithTalk(events, base).handleInput("t");
+	assert.deepEqual(events, ["talk"]);
+	viewWithTalk(events, base).handleInput("T"); // case-insensitive
+	assert.deepEqual(events, ["talk", "talk"]);
+});
+
+test("running-view: t inside a draft is a character, never the door", () => {
+	const events: string[] = [];
+	const v = viewWithTalk(events, base);
+	for (const ch of "stop") v.handleInput(ch);
+	assert.deepEqual(events, [], "no door while composing");
+	// the draft holds the t (visible in the input row)
+	assert.ok(v.render(80).some((l) => l.includes("stop")), "the 't' stayed in the message");
+});
+
+test("running-view: the hint row names the door only when the host offers it", () => {
+	const events: string[] = [];
+	assert.ok(viewWithTalk(events, base).render(80).some((l) => l.includes("t talk")), "with onTalk: 't talk' in the hint");
+	assert.ok(!view(base).render(80).some((l) => l.includes("t talk")), "without onTalk: no promise of a key that does nothing");
+});
+
+test("running-view: t disarms a pending cancel (the talk screen arms independently)", () => {
+	const events: string[] = [];
+	const v = viewWithTalk(events, base);
+	v.handleInput("x"); // arm
+	assert.ok(v.render(80).some((l) => l.includes("CONFIRM cancel")));
+	v.handleInput("t");
+	assert.deepEqual(events, ["talk"]);
+	assert.ok(!v.render(80).some((l) => l.includes("CONFIRM cancel")), "the arm did not leak into the talk screen");
+});

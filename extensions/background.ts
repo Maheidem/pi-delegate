@@ -695,7 +695,7 @@ export class BackgroundManager {
 	}
 
 	/** R16: steer one live background run (RPC follow_up). */
-	send(runId: string, message: string): { ok: true } | { ok: false; error: string } {
+	send(runId: string, message: string, source: "user" | "model" = "user"): { ok: true } | { ok: false; error: string } {
 		const run = this.#runs.get(runId);
 		if (!run) {
 			return {
@@ -709,7 +709,7 @@ export class BackgroundManager {
 		if (!run.handle.steer) {
 			return { ok: false, error: `background run ${runId} does not support steering.` };
 		}
-		return run.handle.steer(message);
+		return run.handle.steer(message, source);
 	}
 }
 

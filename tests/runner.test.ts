@@ -12,7 +12,7 @@ import * as path from "node:path";
 import { DelegateRunner, describeToolAction, type RunnerConfig } from "../extensions/runner.ts";
 import { openRun, runPaths } from "../extensions/run-store.ts";
 import { resolveRole } from "../extensions/roles.ts";
-import type { DelegateRequest } from "../extensions/types.ts";
+import { MAX_STEERS, type DelegateRequest } from "../extensions/types.ts";
 
 function tmpDir(prefix: string): string {
 	return tempDir(`delegate-run-${prefix}-`);
@@ -974,4 +974,70 @@ test("runner: steer and get_state are no-ops once the run is finishing", async (
 	const steerRes = runner.steer("too late");
 	assert.equal(steerRes.ok, false, "steer refused after terminal");
 	assert.ok(/no longer live|no live child/.test((steerRes as { error?: string }).error ?? ""), "terminal steer explains itself");
+});
+
+// ── steering is recorded: the conversation survives the run (talk screen / peek / inspect) ──
+test("runner: steer() records {seq, at, message, source} in order and persists it on the receipt", async () => {
+	const dir = tmpDir("steer-log-");
+	const { runner, opened } = spawnRunner(dir, FAKE_INTERACTIVE);
+	const runPromise = runner.run();
+	try {
+		await waitFor(() => runner.childPid !== undefined, 5000, "child spawn");
+		assert.deepEqual(runner.steers(), [], "nothing recorded before a steer");
+		assert.equal(runner.steer("first", "user").ok, true);
+		assert.equal(runner.steer("second", "model").ok, true);
+		const log = runner.steers();
+		assert.equal(log.length, 2);
+		assert.deepEqual(log.map((t) => [t.seq, t.source, t.message]), [[1, "user", "first"], [2, "model", "second"]], "ordered, with the source");
+		assert.ok(log.every((t) => Number.isFinite(Date.parse(t.at)) && t.bytes === t.message.length), "timestamp + byte count");
+		assert.deepEqual(runner.steers(), log, "steers() returns a copy ( callers cannot mutate the log )");
+		assert.notEqual(runner.steers(), log as never);
+		// persisted on the receipt while the run is still live
+		await waitFor(() => {
+			try {
+				return JSON.parse(fs.readFileSync(opened.paths.metadataPath, "utf8")).steers?.length === 2;
+			} catch {
+				return false;
+			}
+		}, 5000, "steers on the receipt");
+		const meta = JSON.parse(fs.readFileSync(opened.paths.metadataPath, "utf8")) as { steers: Array<{ seq: number; source: string; message: string }> };
+		assert.deepEqual(meta.steers.map((t) => t.source), ["user", "model"], "the receipt carries who steered");
+	} finally {
+		runner.cancel("cancelled");
+		await runPromise;
+	}
+});
+
+test("runner: a REJECTED steer records nothing (finished run, no process)", async () => {
+	const dir = tmpDir("steer-reject-");
+	const { runner } = spawnRunner(dir, FAKE_INTERACTIVE);
+	const runPromise = runner.run();
+	await runPromise; // the fake child settles on its own
+	const res = runner.steer("too late");
+	assert.equal(res.ok, false, "rejected once the run is over");
+	assert.deepEqual(runner.steers(), [], "a rejected steer is not part of the conversation");
+});
+
+test("runner: the steer log caps at MAX_STEERS, drop-oldest", async () => {
+	const dir = tmpDir("steer-cap-");
+	const { runner, opened } = spawnRunner(dir, FAKE_INTERACTIVE);
+	const runPromise = runner.run();
+	try {
+		await waitFor(() => runner.childPid !== undefined, 5000, "child spawn");
+		// drive the log directly through the real path for 3 over the cap
+		for (let i = 0; i < MAX_STEERS + 3; i++) {
+			const res = runner.steer(`m${i}`);
+			if (!res.ok) break; // the fake child may settle; the cap is what we test
+		}
+		const log = runner.steers();
+		assert.ok(log.length <= MAX_STEERS, `never more than the cap (${log.length})`);
+		if (log.length === MAX_STEERS) {
+			assert.equal(log[0]!.message, "m3", "the oldest were dropped");
+			assert.equal(log.at(-1)!.message, `m${MAX_STEERS + 2}`, "the newest are kept");
+		}
+		void opened;
+	} finally {
+		runner.cancel("cancelled");
+		await runPromise;
+	}
 });

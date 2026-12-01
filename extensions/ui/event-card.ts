@@ -15,6 +15,23 @@
 import { truncateToWidth, visibleWidth, type Component } from "@earendil-works/pi-tui";
 import type { Theme } from "@earendil-works/pi-coding-agent";
 
+/**
+ * The glyph vocabulary of the feed (transcript-feed.ts), reused on the chat cards'
+ * header band: ● running · ✓ done · ✗ failed · ⚠ degraded · ? question ·
+ * ▣ handoff · ◉ settled. One language across chat, dashboard and talk screen.
+ */
+export const EVENT_GLYPHS = {
+	running: "●",
+	done: "✓",
+	failed: "✗",
+	degraded: "⚠",
+	question: "?",
+	note: "ℹ",
+	handoff: "▣",
+	settled: "◉",
+} as const;
+export type EventGlyph = (typeof EVENT_GLYPHS)[keyof typeof EVENT_GLYPHS];
+
 export interface EventCardSpec {
 	/** Bold header line (e.g. `? background del_abc…: asks (topic)`). */
 	label: string;
@@ -60,6 +77,33 @@ export function eventCardLines(theme: Theme | undefined, width: number, spec: Ev
 	}
 	rows.push(bgLine(bottom));
 	return rows;
+}
+
+/**
+ * A one-line event: the accent label alone, on the message background, no box.
+ * For frequent low-weight events (progress reports). Width-safe; headless → the label.
+ */
+export function eventLineLines(theme: Theme | undefined, width: number, label: string): string[] {
+	const w = Math.max(1, Math.floor(width));
+	if (!theme?.fg) return [truncateToWidth(label, w)];
+	const styled = theme.bold(theme.fg("accent", label));
+	const line = truncateToWidth(styled, w, "");
+	if (theme.bg) return [theme.bg("customMessageBg", line)];
+	return [line];
+}
+
+/** The compact counterpart of EventCard: same label grammar, one row, no frame. */
+export class EventLine implements Component {
+	private readonly theme: Theme | undefined;
+	private readonly label: string;
+	constructor(theme: Theme | undefined, label: string) {
+		this.theme = theme;
+		this.label = label;
+	}
+	invalidate(): void {}
+	render(width: number): string[] {
+		return eventLineLines(this.theme, width, this.label);
+	}
 }
 
 /**

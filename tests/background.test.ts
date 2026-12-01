@@ -480,13 +480,17 @@ test("R16: send steers live runs, rejects done/unknown", async () => {
 	const manager = new BackgroundManager(ports);
 	const sent: string[] = [];
 	const a = deferredHandle("del_a");
-	a.handle.steer = (message: string) => {
-		sent.push(message);
+	a.handle.steer = (message: string, source?: "user" | "model") => {
+		sent.push(`${source ?? "user"}:${message}`);
 		return { ok: true };
 	};
 	manager.register(a.handle);
-	assert.deepEqual(manager.send("del_a", "prefer option two"), { ok: true });
-	assert.deepEqual(sent, ["prefer option two"]);
+	// the two senders are told apart on the record: the talk screen/dashboard row is the
+	// USER; the delegate_send tool is the parent MODEL. Both land in the same child.
+	assert.deepEqual(manager.send("del_a", "prefer option two"), { ok: true }, "default source = user");
+	assert.deepEqual(manager.send("del_a", "use option two", "model"), { ok: true }, "delegate_send passes model");
+	assert.deepEqual(manager.send("del_a", "go on", "user"), { ok: true });
+	assert.deepEqual(sent, ["user:prefer option two", "model:use option two", "user:go on"]);
 	const unknown = manager.send("del_missing", "x");
 	assert.equal(unknown.ok, false);
 	if (!unknown.ok) assert.match(unknown.error, /unknown or expired background run/);

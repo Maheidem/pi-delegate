@@ -62,7 +62,7 @@ test("parity: every panel action key has a command verb and an app method", () =
 
 test("parity: completions offer every primary verb", () => {
 	const done = delegateCompletions("").join(" ");
-	for (const verb of ["status", "cancel", "inspect", "peek", "resume", "run", "research", "doctor", "paths", "on", "off", "help", "set", "set-project"]) {
+	for (const verb of ["status", "cancel", "inspect", "peek", "talk", "resume", "run", "research", "doctor", "paths", "on", "off", "help", "set", "set-project"]) {
 		assert.ok(done.includes(verb), `completion lists "${verb}"`);
 	}
 });
@@ -74,10 +74,27 @@ test("parity: role completion under `run`", () => {
 
 test("completions: nested run-id under peek/cancel/resume/inspect (S11)", () => {
 	const ids = ["run-abcdef0123", "run-9988776655"];
-	for (const verb of ["peek", "cancel", "resume", "inspect"]) {
+	for (const verb of ["peek", "cancel", "resume", "inspect", "talk"]) {
 		const done = delegateCompletions(`${verb} `, ids).join(" ");
 		assert.ok(done.includes("run-abcdef0123") && done.includes("run-9988776655"), `${verb} <run-id> completes recent runs`);
 	}
 	// prefix filtering
 	assert.ok(delegateCompletions("peek run-ab", ids).join(" ").includes("run-abcdef0123"), "run-id prefix filters");
+});
+
+// ── /delegate talk (the door to the conversation with a running child) ──────
+test("grammar: /delegate talk parses with and without a run id", () => {
+	assert.deepEqual(parseDelegateCommand("talk"), { kind: "talk", runId: undefined });
+	assert.deepEqual(parseDelegateCommand("talk del_20261201T124902Z_675f5038"), { kind: "talk", runId: "del_20261201T124902Z_675f5038" });
+	// still a reserved verb: a task that starts with "talk" is NOT a general-run shorthand
+	assert.equal(parseDelegateCommand("talk about it").kind, "talk");
+});
+
+test("completions: `talk` is offered at the top level — the cap does not silently drop it", () => {
+	const all = delegateCompletions("");
+	assert.ok(all.some((v) => v.trim() === "talk"), "the top-level list contains talk");
+	// the invariant that makes that true: the cap ≥ the number of primary verbs
+	const primaryVerbs = ["on", "off", "status", "paths", "doctor", "help", "cancel", "answer", "bg", "fg", "inspect", "resume", "peek", "talk", "run", "research", "set", "set-project"];
+	assert.ok(all.length >= primaryVerbs.length, `every primary verb fits the cap (${all.length} ≥ ${primaryVerbs.length})`);
+	for (const v of primaryVerbs) assert.ok(all.some((x) => x.trim() === v), `"${v}" is offered`);
 });

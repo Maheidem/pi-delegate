@@ -53,6 +53,8 @@ export interface RunningViewHost {
 	state(): RunningViewState;
 	/** Steer the live child (follow-up message). Absent → input is display-only. */
 	onSteer?(message: string): { ok: true } | { ok: false; error: string };
+	/** Open the talk screen (the `t` key, with an empty draft). Absent → no `t` hint. */
+	onTalk?(): void;
 	done(result: { cancelled?: boolean }): void;
 }
 
@@ -153,6 +155,13 @@ export class RunningView implements Component {
 			}
 			return;
 		}
+		// t opens the talk screen — only while not composing (a "t" in a message is
+		// a character, not a gesture), and only if the host offers it.
+		if (this.draft.length === 0 && (data === "t" || data === "T") && this.host.onTalk) {
+			this.cancelArmed = false;
+			this.host.onTalk();
+			return;
+		}
 		// Printable editing: append the char to the draft.
 		if (data.length === 1 && (data >= " ")) {
 			this.draft += data;
@@ -243,6 +252,8 @@ export class RunningView implements Component {
 				? "ESC/x again: CONFIRM cancel"
 				: this.draft.length
 					? "enter steer · esc discard"
+					: this.host.onTalk
+					? "enter steer · t talk · x arm cancel"
 					: "enter steer · x arm cancel";
 			inputText = this.draft.length ? `» ${this.draft}` : `» ${hint}`;
 			if (this.draft.length === 0) inputColor = this.cancelArmed ? "error" : "dim";

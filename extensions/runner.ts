@@ -28,7 +28,7 @@ import type {
 	RunHooks,
 	RunnerOutcome,
 } from "./types.ts";
-import { EMPTY_USAGE } from "./types.ts";
+import { EMPTY_USAGE, MAX_STEERS, type SteerRecord } from "./types.ts";
 import { classifyRpcRecord, RpcJsonlParser, type RpcRecord } from "./rpc-jsonl.ts";
 import { appendTranscriptRecord, updateRunMetadata, type OpenedRun } from "./run-store.ts";
 import { formatDuration } from "./config.ts";
@@ -390,6 +390,8 @@ export class DelegateRunner {
 	private readonly promptId: string;
 	/** R16: steering sequence (follow_up record ids). */
 	private steerSeq = 0;
+	/** Steering messages sent, in order (mirrors the receipt's `steers`; same cap). */
+	private steerLog: SteerRecord[] = [];
 	/** get_state request sequence (state record ids). */
 	private stateSeq = 0;
 	/** get_state ids we sent and are waiting on (stale ids are ignored). */
@@ -853,7 +855,7 @@ export class DelegateRunner {
 	 * terminal runs point at resumeFrom. Steering re-arms the idle
 	 * watchdog (a steer that lands between turns must not read as a stall).
 	 */
-	steer(message: string): { ok: true } | { ok: false; error: string } {
+	steer(message: string, source: "user" | "model" = "user"): { ok: true } | { ok: false; error: string } {
 		if (this.finalizing || this.cancelRequested || this.settled) {
 			return { ok: false, error: `run ${this.runId} is no longer live (finished or finishing); continue it with delegate({ resumeFrom: "${this.runId}", … }) instead.` };
 		}
@@ -866,10 +868,21 @@ export class DelegateRunner {
 			const record = JSON.stringify({ id: `delegate:${this.runId}:steer:${this.steerSeq}`, type: "follow_up", message });
 			child.stdin?.write(`${record}\n`);
 			this.noteActivity();
+			// The conversation must survive the run: record it (in memory for the live
+			// screen, on the receipt for peek/inspect). Best-effort on disk — a failed
+			// write never undoes a steer that already reached the child.
+			this.steerLog.push({ seq: this.steerSeq, at: new Date().toISOString(), message, source, bytes: Buffer.byteLength(message, "utf8") });
+			if (this.steerLog.length > MAX_STEERS) this.steerLog.shift();
+			this.updateMetadata({ steers: [...this.steerLog] });
 			return { ok: true };
 		} catch (error) {
 			return { ok: false, error: `could not write steering message: ${(error as Error).message}` };
 		}
+	}
+
+	/** Steering messages sent so far, in order (read-only copy). */
+	steers(): SteerRecord[] {
+		return [...this.steerLog];
 	}
 
 	/**

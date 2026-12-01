@@ -243,6 +243,26 @@ export interface RunnerOutcome {
 
 // ── Run store ─────────────────────────────────────────────────────────────
 
+/**
+ * One steering message the parent sent to a live child (`follow_up` on the
+ * child's stdin). Recorded on the receipt so the conversation survives the
+ * run: `/delegate peek` and `inspect` show it again, and the talk screen
+ * splices it into the timeline as `▸ you:`.
+ */
+export interface SteerRecord {
+	/** 1-based sequence within the run (the follow_up record id's counter). */
+	seq: number;
+	/** ISO timestamp of the write. */
+	at: string;
+	message: string;
+	/** Who steered: the user (panel / talk screen) or the parent model (`delegate_send`). */
+	source: "user" | "model";
+	bytes: number;
+}
+
+/** Cap for `RunMetadataV1.steers` — a steer is task-sized text; drop-oldest. */
+export const MAX_STEERS = 50;
+
 export interface RunMetadataV1 {
 	schemaVersion: 1;
 	runId: string;
@@ -272,6 +292,8 @@ export interface RunMetadataV1 {
 	handoffData?: HandoffSubmission;
 	/** R3: the child's persisted session file (durable resume anchor). */
 	sessionPath?: string;
+	/** Steering messages sent to the live child, in order (≤ MAX_STEERS, drop-oldest). */
+	steers?: SteerRecord[];
 	/** R3: prior run whose child session this run resumed. */
 	resumeOf?: string;
 	/** R6: git HEAD at run start ("<sha>" when the cwd is a git worktree). */
@@ -377,7 +399,7 @@ export interface BackgroundRunHandle {
 	/** Cancels the child (R13 shutdown / user cancel). */
 	cancel: (reason?: string) => void;
 	/** R16: steering to the live child (background runs only). */
-	steer?: (message: string) => { ok: true } | { ok: false; error: string };
+	steer?: (message: string, source?: "user" | "model") => { ok: true } | { ok: false; error: string };
 	/** R17: write an answer file for a pending ask_parent question. */
 	writeAnswer?: (toolCallId: string, payload: { answeredBy: "model" | "user"; answeredAt: string; answer: string }) => void;
 	/** Resolves with the terminal DelegateRunResult (never rejects). */
@@ -548,7 +570,9 @@ export interface DelegateApplication {
 	/** Host/TUI hooks: live-child steering + state (get_state) — all best-effort. */
 	requestChildState(): void;
 	activeRunChildState(): ChildLiveState | undefined;
-	steerActiveRun(message: string): { ok: true } | { ok: false; error: string };
+	steerActiveRun(message: string, source?: "user" | "model"): { ok: true } | { ok: false; error: string };
+	/** Steering messages sent to the active run so far, in order. */
+	activeRunSteers(): SteerRecord[];
 	/** The session's active foreground run id (for peek/view wiring). */
 	activeRunId(): string | null;
 	inspect(runId?: string, includeTranscript?: boolean): RunInspection;

@@ -51,8 +51,11 @@ import { dashboardSnapshot as dashboardSnapshotModule } from "./dashboard-snapsh
 import { shortModel, formatTokens, formatCost, stateGlyph, progressBar, projectValueCell } from "@maheidem/pi-panel-kit";
 import { renderToolCallCard, renderToolPlainCard, renderToolResultCard, type ToolCardLine } from "@maheidem/pi-panel-kit";
 import { RunningView, type RunningViewState } from "./ui/running-view.ts";
+import { TalkView, spliceTurns, steersToTurns, type TalkTurn } from "./ui/talk-view.ts";
+import { isTerminalRunState } from "./types.ts";
+import { formatInspectText } from "./inspect-text.ts";
 import { PeekView } from "./ui/peek-view.ts";
-import { EventCard, eventCardSpec } from "./ui/event-card.ts";
+import { EventCard, EventLine, eventCardSpec, EVENT_GLYPHS } from "./ui/event-card.ts";
 import { FeedRing, feedEventsFromTranscript, renderFeedEvents } from "./transcript-feed.ts";
 import {
 	BackgroundManager,
@@ -912,7 +915,7 @@ export default function delegateExtension(pi: ExtensionAPI) {
 			: "";
 		const parts = text.split("\n\n");
 		const body = parts.length > 2 ? parts.slice(2).join("\n\n") : text;
-		const text2 = `? background ${(d.runId ?? "?").slice(-12)}${d.description ? ` · ${d.description}` : ""}: asks (${d.topic ?? "?"})\n\n${body}`;
+		const text2 = `${EVENT_GLYPHS.question} background ${(d.runId ?? "?").slice(-12)}${d.description ? ` · ${d.description}` : ""}: asks (${d.topic ?? "?"})\n\n${body}`;
 		const spec = eventCardSpec(text2);
 		return new EventCard(theme, spec ?? { label: text2, bodyLines: [] });
 	});
@@ -926,7 +929,7 @@ export default function delegateExtension(pi: ExtensionAPI) {
 			: "";
 		const parts = text.split("\n\n");
 		const body = parts.length > 2 ? parts.slice(2).join("\n\n") : text;
-		const text2 = `ℹ background ${(d.runId ?? "?").slice(-12)}${d.description ? ` · ${d.description}` : ""}: note (${d.topic ?? "?"})\n\n${body}`;
+		const text2 = `${EVENT_GLYPHS.note} background ${(d.runId ?? "?").slice(-12)}${d.description ? ` · ${d.description}` : ""}: note (${d.topic ?? "?"})\n\n${body}`;
 		const spec = eventCardSpec(text2);
 		return new EventCard(theme, spec ?? { label: text2, bodyLines: [] });
 	});
@@ -940,7 +943,8 @@ export default function delegateExtension(pi: ExtensionAPI) {
 			typeof raw === "string" ? raw
 			: Array.isArray(raw) ? raw.map((b) => (b as { text?: string })?.text ?? "").join("\n")
 			: "";
-		const text2 = `[delegate ${d.runId ?? "?"} · ${d.role ?? "?"} · ${d.state ?? "?"}]\n\n${text}`;
+		const g = d.state === "succeeded" ? EVENT_GLYPHS.handoff : d.state === "failed" ? EVENT_GLYPHS.failed : EVENT_GLYPHS.settled;
+		const text2 = `${g} delegate ${d.runId ?? "?"} · ${d.role ?? "?"} · ${d.state ?? "?"}\n\n${text}`;
 		const spec = eventCardSpec(text2);
 		return new EventCard(theme, spec ?? { label: text2, bodyLines: [] });
 	});
@@ -955,8 +959,9 @@ export default function delegateExtension(pi: ExtensionAPI) {
 			: Array.isArray(raw) ? raw.map((b) => (b as { text?: string })?.text ?? "").join("\n")
 			: "";
 		const text2 = progressDisplay(text, d);
-		const spec = eventCardSpec(text2);
-		return new EventCard(theme, spec ?? { label: text2, bodyLines: [] });
+		// progress is frequent and low-weight: the accent label alone, no box
+		const { label } = eventCardSpec(text2) ?? { label: text2, bodyLines: [] };
+		return new EventLine(theme, label);
 	});
 
 	// ── R15: background result renderer (neutral glyph+word, no model-only text)
@@ -968,7 +973,7 @@ export default function delegateExtension(pi: ExtensionAPI) {
 			typeof raw === "string" ? raw
 			: Array.isArray(raw) ? raw.map((b) => (b as { text?: string })?.text ?? "").join("\n")
 			: "";
-		const text2 = backgroundResultDisplay(text, d);
+		const text2 = backgroundResultDisplay(text, d); // picks its own glyph from the state
 		const spec = eventCardSpec(text2);
 		return new EventCard(theme, spec ?? { label: text2, bodyLines: [] });
 	});
@@ -1068,7 +1073,13 @@ export default function delegateExtension(pi: ExtensionAPI) {
 						if (Date.now() - stateRequestedAt >= 5000) requestState();
 						tui.requestRender();
 					}, 1000);
-					return new RunningView({
+					// Two views behind ONE ui.custom call (the `done` → run-outcome path is
+					// untouched): the 9-row panel by default, the talk screen while `talking`.
+					let talking = false;
+					// The conversation: each steer the user sends from the talk screen lands here
+					// at its exact feed index, so it renders between the activity it answered.
+					const turns: TalkTurn[] = [];
+					const panel = new RunningView({
 						theme,
 						keybindings,
 						state: () => {
@@ -1077,8 +1088,57 @@ export default function delegateExtension(pi: ExtensionAPI) {
 							return viewState;
 						},
 						onSteer: (message: string) => app.steerActiveRun(message),
+						onTalk: () => {
+							talking = true;
+						},
 						done,
 					});
+					const talk = new TalkView({
+						theme,
+						keybindings,
+						state: () => {
+							viewState.feedLines = feedLines();
+							viewState.childLive = app.activeRunChildState();
+							return {
+								runId: viewState.runId,
+								role: viewState.role,
+								model: viewState.model,
+								childLive: viewState.childLive,
+								elapsedMs: viewState.elapsedMs,
+								hardMs: viewState.hardMs,
+								feedLines: viewState.feedLines,
+								turns,
+								live: !!app.getStatus(pi.getActiveTools(), ctx.cwd ?? process.cwd()).activeRun,
+							};
+						},
+						onSend: (text: string) => {
+							const res = app.steerActiveRun(text, "user");
+							if (res.ok) turns.push({ source: "user", text, afterFeedIndex: feed.all().length });
+							return res;
+						},
+						onClose: () => {
+							talking = false;
+						},
+						onCancel: () => {
+							talking = false;
+							done({ cancelled: true });
+						},
+					});
+					// The switch: forwards to whichever view is active. Fixed height per view
+					// (9 or 24) — the height only changes on an explicit user action, never
+					// between refreshes of the same view.
+					return {
+						handleInput(data: string) {
+							(talking ? talk : panel).handleInput(data);
+						},
+						render(width: number) {
+							return (talking ? talk : panel).render(width);
+						},
+						invalidate() {
+							panel.invalidate();
+							talk.invalidate();
+						},
+					};
 				},
 			);
 			if (refreshTimer) clearInterval(refreshTimer);
@@ -1216,6 +1276,7 @@ export default function delegateExtension(pi: ExtensionAPI) {
 			"/delegate answer <run-id> <text>   answer a blocked background child's question",
 			"/delegate resume <run-id> <task> resume a prior run's child session",
 			"/delegate inspect [run-id]       inspect a run (default: recent/active)",
+			"/delegate talk [run-id]          talk to a running child (foreground: t on its panel)",
 			"/delegate paths                    config + run store paths",
 			"/delegate doctor                 diagnostics",
 			"/delegate help                   this help",
@@ -1273,22 +1334,7 @@ export default function delegateExtension(pi: ExtensionAPI) {
 	const inspectText = (runId?: string): string => {
 		try {
 			const { metadata: m } = app.inspect(runId, false);
-			const lines = [
-				`[delegate inspect] ${m.runId}`,
-				`state: ${m.state} · role: ${m.role} · source: ${m.source}`,
-				`model: ${m.model}${m.thinkingLevel ? ` · thinking: ${m.thinkingLevel}` : ""}`,
-			...(m.childConfig ? [`child: ${[m.childConfig.model, m.childConfig.thinking ? `thinking ${m.childConfig.thinking}` : null, m.childConfig.tools !== undefined ? `tools ${m.childConfig.tools.length ? m.childConfig.tools.join(", ") : "(none — handoff only)"}` : null, `context ${m.childConfig.context}`].filter(Boolean).join(" · ")}`] : []),
-				`created: ${m.createdAt}${m.startedAt ? ` · started: ${m.startedAt}` : ""}${m.finishedAt ? ` · finished: ${m.finishedAt}` : ""}`,
-				m.exitCode != null ? `exit: ${m.exitCode}` : "",
-				m.stopReason ? `stopReason: ${m.stopReason}` : "",
-				m.errorCode ? `error: ${m.errorCode}: ${m.errorMessage ?? ""}` : "",
-				`usage: in ${m.usage.input} / out ${m.usage.output} / cost ${m.usage.cost.toFixed(4)}${m.usage.turns ? ` / turns ${m.usage.turns}` : ""}`,
-				`task: ${m.task.length > 120 ? `${m.task.slice(0, 117)}…` : m.task}`,
-				`transcript: ${m.transcriptPath}`,
-				`stderr: ${m.stderrPath}`,
-			].filter(Boolean);
-			if (m.finalHandoff) lines.push("", "final handoff (first 40 lines):", ...m.finalHandoff.split("\n").slice(0, 40));
-			return lines.join("\n");
+			return formatInspectText(m);
 		} catch (error) {
 			return `[delegate inspect] ${(error as Error).message}`;
 		}
@@ -1389,6 +1435,45 @@ export default function delegateExtension(pi: ExtensionAPI) {
 					return;
 				}
 
+				case "talk": {
+					// With an id: that run. Without: the active foreground run, else the
+					// single live background run. Ambiguous → list them. Headless → text.
+					const wanted = intent.runId?.trim();
+					const fgId = app.activeRunId();
+					const bgLive = backgroundLiveViews();
+					if (ctx.mode !== "tui") {
+						const live = [fgId, ...bgLive.map((r) => r.runId)].filter(Boolean);
+						say(ctx, `[delegate] talk needs the TUI. Live children: ${live.length ? live.join(", ") : "none"}.`, "warning");
+						return;
+					}
+					let target: string | undefined;
+					if (wanted) target = wanted;
+					else if (fgId && bgLive.length === 0) target = undefined; // foreground: the panel owns it
+					else if (!fgId && bgLive.length === 1) target = bgLive[0]!.runId;
+					else if (!fgId && bgLive.length === 0) {
+						say(ctx, "[delegate] no running child to talk to.", "warning");
+						return;
+					} else {
+						say(ctx, `[delegate] more than one running child — pick one: /delegate talk <run-id> (${[fgId, ...bgLive.map((r) => r.runId)].filter(Boolean).join(", ")}). Foreground: press t on its panel.`, "warning");
+						return;
+					}
+					if (target) {
+						if (fgId && target === fgId) {
+							// the foreground panel is the door for the active foreground run (its `t` key)
+							say(ctx, `[delegate] ${target} is the foreground run — press t on its panel to talk.`, "info");
+							return;
+						}
+						if (!bgLive.some((r) => r.runId === target)) {
+							say(ctx, `[delegate] ${target} is not a live background run (finished runs continue with /delegate resume).`, "warning");
+							return;
+						}
+						await openTalk(ctx, target);
+					} else {
+						say(ctx, "[delegate] the foreground run is shown in its panel — press t there to talk.", "info");
+					}
+					return;
+				}
+
 				case "resume": {
 					const runId = intent.runId?.trim();
 					if (!runId || !intent.task) {
@@ -1435,6 +1520,68 @@ export default function delegateExtension(pi: ExtensionAPI) {
 
 	// ── 5b. Unified peek (shared by slash `peek` + dashboard `peek`) ────────
 
+	/**
+	 * Talk to a live BACKGROUND child: the TalkView over the run's stream
+	 * (`getBackgroundStream` — the full event ring, refreshed on a 1 s timer),
+	 * with the run's steers spliced in from the receipt. `onSend` is
+	 * `background.send` (a follow_up on the child's stdin). Esc returns to the
+	 * caller (the dashboard re-opens on the same row). A pending child question
+	 * is a line in the timeline; answering stays on the dashboard's row.
+	 */
+	const openTalk = async (ctx: ExtensionCommandContext, runId: string): Promise<void> => {
+		let refreshTimer: ReturnType<typeof setInterval> | undefined;
+		try {
+			await ctx.ui.custom<{ closed?: boolean }>(
+				(tui, theme, keybindings, done) => {
+					let startMs = 0;
+					const state = (): import("./ui/talk-view.ts").TalkViewState => {
+						const stream = app.getBackgroundStream(runId);
+						const meta = app.inspect(runId, false).metadata;
+						if (!startMs && meta.startedAt) startMs = Date.parse(meta.startedAt);
+						const feedLines = stream && stream.events.length > 0
+							? renderFeedEvents([...stream.events], { startMs: startMs || Date.now(), maxChars: 150, maxEvents: 60 })
+							: [];
+						const pending = background.pendingQuestions().find((q) => q.runId === runId);
+						const live = Boolean(stream) && !isTerminalRunState(meta.state);
+						return {
+							runId,
+							role: meta.role,
+							model: stream?.update?.model ?? meta.childConfig?.model,
+							elapsedMs: stream?.update?.elapsedMs ?? 0,
+							hardMs: undefined,
+							feedLines,
+							// the receipt has the turns; the feed's +Ns stamps order them (startMs = run start)
+							turns: steersToTurns(meta.steers ?? []),
+							live,
+							...(isTerminalRunState(meta.state) ? { state: meta.state } : {}),
+							...(pending ? { pendingQuestion: pending.topic } : {}),
+						};
+					};
+					refreshTimer = setInterval(() => tui.requestRender(), 1000);
+					return new TalkView({
+						theme,
+						keybindings,
+						state,
+						onSend: (text: string) => background.send(runId, text, "user"),
+						onClose: () => done({ closed: true }),
+						onCancel: () => {
+							// same gesture as the panel: cancel the background run by its id
+							background.cancel(runId);
+							done({ closed: true });
+						},
+					});
+				},
+				// SAFETY: ui.custom's option bag is structurally `{ onCancel }` here; the
+				// Record<string, never> cast matches how the host types the no-result option.
+				{ onCancel: () => ({}) } as unknown as Record<string, never>,
+			);
+		} catch {
+			/* esc */
+		} finally {
+			if (refreshTimer) clearInterval(refreshTimer);
+		}
+	};
+
 	const openPeek = async (ctx: ExtensionCommandContext, runId?: string): Promise<void> => {
 		const id = runId?.trim() || app.mostRecentRunId();
 		if (!id) {
@@ -1470,7 +1617,13 @@ export default function delegateExtension(pi: ExtensionAPI) {
 					return {
 						title: `${id.slice(-16)} · ${meta.role}${meta.model ? ` · ${shortModel(meta.model)}` : ""} · ${meta.state}`,
 						summary: meta.transcriptPath,
-						lines: renderFeedEvents(events, { startMs: startMs || Date.now(), maxChars: 150 }),
+						// the conversation survives the run: the parent's steers (receipt) are
+						// spliced into the feed by their timestamps against the +Ns stamps
+						lines: spliceTurns(
+							renderFeedEvents(events, { startMs: startMs || Date.now(), maxChars: 150 }),
+							meta.steers ?? [],
+							{ startMs: startMs || Date.now() },
+						),
 						live,
 						...(childLive ? { childLive } : {}),
 						...(meta.childConfig ? { childPinned: meta.childConfig } : {}),
@@ -1776,12 +1929,11 @@ export default function delegateExtension(pi: ExtensionAPI) {
 			}
 			// Interactive: steer a live background run via the existing delegate_send handle.
 			if (action.startsWith("bg-send-")) {
+				// The door into a background child: the talk screen (Esc comes back
+				// here, on this row). It replaced the one-line steer editor.
 				const runId = action.slice("bg-send-".length);
-				const message = await ctx.ui.editor(`Steer background run ${runId.slice(-12)}`, "");
-				if (message && message.trim()) {
-					const result = background.send(runId, message.trim());
-					say(ctx, result.ok ? `[delegate] steering message delivered to background run ${runId}.` : `[delegate] ${result.error}`, result.ok ? "info" : "warning");
-				}
+				await openTalk(ctx, runId);
+				initialKey = action;
 				continue;
 			}
 			// R19: answer a pending child question from the panel.

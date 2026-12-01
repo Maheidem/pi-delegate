@@ -24,6 +24,7 @@ export type DelegateIntent =
 	| { kind: "inspect"; runId?: string }
 	| { kind: "resume"; runId?: string; task: string; timeoutMs?: number; execution?: "background" | "foreground" }
 	| { kind: "peek"; runId?: string }
+	| { kind: "talk"; runId?: string }
 	| { kind: "run"; role: RoleName; task: string; explicit: boolean; timeoutMs?: number; execution?: "background" | "foreground" }
 	| { kind: "set"; field: string; value: string }
 	| { kind: "set-project"; field: string; value: string }
@@ -39,6 +40,7 @@ export const DELEGATE_USAGE = [
 	"/delegate cancel [run-id]           cancel the active (or matching) run",
 	"/delegate resume <run-id> <task...>  continue a prior run's child session",
 	"/delegate peek [run-id]             live/final feed of a run's child activity",
+	"/delegate talk [run-id]             talk to a running child (defaults to the active one)",
 	"/delegate inspect [run-id]          show run metadata (defaults to latest)",
 	"/delegate run <general|research> <task...>   run with an explicit role",
 	"/delegate set <field> <value>       set a user-wide config knob (e.g. set queueLimit 4)",
@@ -65,6 +67,7 @@ export const RESERVED_FIRST_TOKENS = new Set([
 	"inspect",
 	"resume",
 	"peek",
+	"talk",
 	"run",
 	"research",
 	"set",
@@ -122,6 +125,10 @@ export function parseDelegateCommand(input: string, options: ParseOptions = {}):
 		case "peek": {
 			const rest = trimmed.slice("peek".length).trim();
 			return { kind: "peek", runId: rest || undefined };
+		}
+		case "talk": {
+			const rest = trimmed.slice("talk".length).trim();
+			return { kind: "talk", runId: rest || undefined };
 		}
 		case "resume": {
 			const rest = trimmed.slice("resume".length).trim();
@@ -216,7 +223,7 @@ function invalid(token: string): DelegateIntent {
 export function delegateCompletions(prefix: string, recentRunIds: string[] = []): string[] {
 	const words = (prefix ?? "").trimStart();
 	const tokens = words.split(/\s+/);
-	const base: string[] = ["on", "off", "status", "paths", "doctor", "help", "cancel ", "answer ", "bg ", "fg ", "inspect ", "resume ", "peek ", "run ", "research ", "set ", "set-project "];
+	const base: string[] = ["on", "off", "status", "paths", "doctor", "help", "cancel ", "answer ", "bg ", "fg ", "inspect ", "resume ", "peek ", "talk ", "run ", "research ", "set ", "set-project "];
 
 	const matches: string[] = [];
 	if (tokens.length <= 1) {
@@ -230,14 +237,16 @@ export function delegateCompletions(prefix: string, recentRunIds: string[] = [])
 		for (const role of ROLE_NAMES) {
 			if (role.startsWith(p)) matches.push(`${role} `);
 		}
-	} else if (tokens[0] === "cancel" || tokens[0] === "inspect" || tokens[0] === "resume" || tokens[0] === "peek") {
+	} else if (tokens[0] === "cancel" || tokens[0] === "inspect" || tokens[0] === "resume" || tokens[0] === "peek" || tokens[0] === "talk") {
 		const p = tokens[1] ?? "";
 		for (const id of recentRunIds) {
 			if (id.startsWith(p)) matches.push(`${id} `);
 		}
 	}
-	// De-duplicate, keep order, cap for the TUI (all primary verbs fit).
-	return [...new Set(matches)].slice(0, 17);
+	// De-duplicate, keep order, cap for the TUI. The cap must be ≥ the number of
+	// primary verbs (18 with `talk`) or the newest one is silently dropped from
+	// the completion list — a test pins this.
+	return [...new Set(matches)].slice(0, 18);
 }
 
 /**
