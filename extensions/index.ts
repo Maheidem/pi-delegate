@@ -44,6 +44,7 @@ import type {
 	SessionEntryLike,
 } from "./types.ts";
 import { SettingsPanel, type PanelSnapshot, type PanelActionResult, type PanelSection, type PanelRow } from "@maheidem/pi-panel-kit";
+import { dashboardSnapshot as dashboardSnapshotModule } from "./dashboard-snapshot.ts";
 import { shortModel, formatTokens, formatCost, stateGlyph, progressBar, projectValueCell } from "@maheidem/pi-panel-kit";
 import { renderToolCallCard, renderToolPlainCard, renderToolResultCard, type ToolCardLine } from "@maheidem/pi-panel-kit";
 import { RunningView, type RunningViewState } from "./ui/running-view.ts";
@@ -1638,137 +1639,17 @@ export default function delegateExtension(pi: ExtensionAPI) {
 
 	// ── 5d. Home dashboard snapshot (centralized live window) ───────────────
 
-	const dashboardSnapshot = (projectRoot?: string): PanelSnapshot => {
-		const s = app.getStatus(pi.getActiveTools(), projectRoot);
-		const active = s.activeRun;
-		const last = s.lastRun;
-		const t = s.timeouts;
-		const live = app.getActiveRunStream();
-		const queued = app.queuedRunCount();
-
-		const summaryLines: string[] = [];
-		summaryLines.push(`Delegate v${delegateVersion()} · mode ${s.modeEnabled ? "strict (delegate-only)" : "normal"}`);
-		if (active && live) {
-			const phaseState = live.update.phase.startsWith("tool:") ? "running" : live.update.phase;
-			const g = stateGlyph(phaseState);
-			summaryLines.push(`Active   ${shortModel(live.update.model) || live.update.role} ${g.glyph} ${Math.round(live.update.elapsedMs / 1000)}s / ${formatDuration(live.hardMs)}`);
-		} else if (active) {
-			summaryLines.push(`Active   ${active.role} · ${active.runId.slice(-12)} · starting`);
-		} else {
-			summaryLines.push(`Idle     no active run`);
-		}
-		if (queued > 0) summaryLines.push(`Queue    ${queued} waiting (limit ${app.queueLimit()})`);
-		if (last) {
-			const g = stateGlyph(last.state);
-			summaryLines.push(`Last     ${last.role} ${g.glyph} ${g.word}${last.durationMs != null ? ` in ${formatDuration(last.durationMs)}` : ""}`);
-		}
-
-		const sections: PanelSection[] = [];
-
-		if (live) {
-			const inflight = (live.update.openTools ?? []).slice(0, 3).join(", ");
-			const frac = live.hardMs ? Math.min(1, live.update.elapsedMs / live.hardMs) : 0;
-			const tail = renderFeedEvents([...live.events], { startMs: Date.now() - live.update.elapsedMs, maxChars: 96 }).slice(-3);
-			const rows: PanelRow[] = [
-				{ key: "live-phase", label: "Phase", value: `${live.update.phase}${live.update.model ? ` · ${shortModel(live.update.model)}` : ""}`, kind: "info", valueStyle: "accent" },
-				{ key: "live-progress", label: "Progress", value: progressBar(frac, 24), kind: "info" },
-				{ key: "live-tokens", label: "Tokens", value: `↑${formatTokens(live.update.usage?.input)} ↓${formatTokens(live.update.usage?.output)} · ${formatCost(live.update.usage?.cost)}`, kind: "info", valueStyle: "muted" },
-				{ key: "live-inflight", label: "In flight", value: inflight || "—", kind: "info" },
-			];
-			tail.forEach((line, i) => rows.push({ key: `live-tail-${i}`, label: "", value: line, kind: "info", valueStyle: "muted" }));
-			sections.push({ title: "Live", rows });
-		}
-
-		// R15: background runs section (live + recent terminal).
-		{
-			const bgLive = backgroundLiveViews();
-			const bgRecent = app.backgroundRecentRuns(3);
-			if (bgLive.length > 0 || bgRecent.length > 0) {
-				const rows: PanelRow[] = [];
-				for (const r of bgLive) {
-					const g = r.phase ? stateGlyph(r.phase.startsWith("tool:") ? "running" : r.phase) : stateGlyph("starting");
-					rows.push({
-						key: `bg-${r.runId}`,
-						label: `${g.glyph} ${r.role}`,
-						value: `${r.description}${r.elapsedMs !== undefined ? ` · ${Math.round(r.elapsedMs / 1000)}s` : ""}${r.openTools?.length ? ` · ⏳ ${r.openTools.slice(0, 2).join(",")}` : ""}${r.detached ? " · branch inactive" : ""}`,
-						kind: "info",
-					});
-					rows.push({
-						key: `bg-send-${r.runId}`,
-						label: `Send to ${r.runId.slice(-12)}…`,
-						value: "steer the live child",
-						kind: "action",
-					});
-				}
-				for (const r of bgRecent) {
-					const g = stateGlyph(r.state as never);
-					rows.push({ key: `bg-last-${r.runId}`, label: `${g.glyph} last`, value: `${r.role} ${g.word}${r.durationMs != null ? ` · ${Math.round(r.durationMs / 1000)}s` : ""} · ${r.runId.slice(-12)}`, kind: "info", valueStyle: "muted" });
-				}
-				// R19: pending child questions are answerable from the panel.
-				for (const q of background.pendingQuestions()) {
-					rows.push({ key: `bg-answer-${q.runId}`, label: `? Answer ${q.runId.slice(-12)}`, value: `child blocked (${q.topic})`, kind: "action" });
-				}
-				rows.push({ key: "bg-slots", label: "Slots", value: `${bgLive.length}/${app.backgroundLimit()} active`, kind: "info", valueStyle: "muted" });
-				sections.push({ title: "Background runs", rows });
-			}
-		}
-
-		sections.push({
-			title: "Actions",
-			rows: [
-				{ key: "run-general", label: "Run general task…", value: "", kind: "action" },
-				{ key: "run-research", label: "Run research task…", value: "", kind: "action" },
-				{ key: "peek", label: "Peek live / final detail", value: "", kind: "action", disabled: !active && !last },
-				{ key: "cancel", label: "Cancel active run", value: "", kind: "action", disabled: !active },
-				{ key: "resume", label: "Resume last run…", value: "", kind: "action", disabled: !last },
-				{ key: "strict-toggle", label: s.modeEnabled ? "Disable strict mode" : "Enable strict mode", value: "", kind: "action" },
-				{ key: "configure-advanced", label: "Configure advanced…", value: "›", kind: "action" },
-				{ key: "doctor", label: "Doctor", value: "", kind: "action" },
-				{ key: "paths", label: "Paths", value: "", kind: "action" },
-			],
-		});
-
-		const child = projectRoot ? app.projectChildConfig(projectRoot) : undefined;
-		sections.push({
-			title: "Child (project pins)",
-			rows: [
-				{ key: "child-model", label: "Model", value: child?.model ?? "(inherited)", kind: "info" },
-				{ key: "child-thinking", label: "Thinking", value: child?.thinking ?? "(inherited)", kind: "info" },
-				{ key: "child-tools", label: "Tools", value: child?.tools ? (child.tools.length ? child.tools.join(", ") : "(none — handoff only)") : "(role ceiling)", kind: "info" },
-				{ key: "child-context", label: "Context", value: child?.context ?? "standard", kind: "info" },
-				{ key: "child-trust", label: "Trust", value: child?.trustProject === undefined ? "(parent)" : child.trustProject ? "approved" : "declined", kind: "info" },
-			],
-		});
-
-		sections.push({
-			title: "Timeouts (base)",
-			rows: [
-				{ key: "cfg:user:hardTimeoutMs", label: "Hard · user-wide", value: formatDuration(t.userHardMs), rawValue: String(t.userHardMs), kind: "input", inputHint: "e.g. 30m / 2h / 1d — user config" },
-				{ key: "cfg:user:inactivityTimeoutMs", label: "Idle · user-wide", value: formatDuration(t.userInactivityMs), rawValue: String(t.userInactivityMs), kind: "input", inputHint: "no-output watchdog; capped at ½ hard" },
-				{ key: "cfg:project:hardTimeoutMs", label: "Hard · project", value: projectValueCell(t.projectHardMs, t.userHardMs), rawValue: t.projectHardMs !== undefined ? String(t.projectHardMs) : "", kind: "input", inputHint: `merges into ${t.projectPath ?? ".pi/delegate/config.json"}` },
-				...(t.projectCorrupt
-					? [{ key: "project-corrupt", label: "Project config", value: "corrupt — user values used", kind: "info" as const, valueStyle: "warning" as const }]
-					: []),
-			],
-		});
-
-		return {
-			title: "Delegation",
-			summaryLines,
-			sections,
-			shortcuts: [
-				{ key: "r", label: "run", action: "run-general" },
-				{ key: "p", label: "peek", action: "peek" },
-				{ key: "x", label: "cancel", action: "cancel" },
-				{ key: "c", label: "configure", action: "configure-advanced" },
-				{ key: "d", label: "doctor", action: "doctor" },
-				{ key: "s", label: "status", action: "status" },
-			],
-			detailLines: active
-				? ["live refresh 1s · enter selects · peek / cancel in Actions"]
-				: ["enter selects · edit a timeout, or run a task"],
-		};
-	};
+	// Dashboard snapshot lives in ./dashboard-snapshot.ts (Pi-free); the adapter
+	// supplies the live readers. Same code renders the panel in pi and headlessly.
+	const dashboardSnapshot = (projectRoot?: string): PanelSnapshot =>
+		dashboardSnapshotModule({
+			app,
+			activeTools: pi.getActiveTools(),
+			backgroundLiveViews,
+			pendingQuestions: () => background.pendingQuestions(),
+			version: delegateVersion(),
+			now: Date.now(),
+		}, projectRoot);
 
 	const openDashboard = async (ctx: ExtensionCommandContext): Promise<void> => {
 		const projectRoot = ctx.cwd ?? process.cwd();
