@@ -50,6 +50,8 @@ export function renderFeedEvents(events: FeedEvent[], opts: FeedRenderOptions): 
 		const ts = rel >= 60 ? `${Math.floor(rel / 60)}m${String(rel % 60).padStart(2, "0")}s` : `${rel}s`;
 		let mark = "·";
 		let text = e.detail;
+		// Exhaustive over the closed FeedEvent.kind union: the compiler rejects an unhandled kind.
+		// A `default` here would be unreachable code.
 		switch (e.kind) {
 			case "tool_start":
 				mark = "▶";

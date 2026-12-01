@@ -12,6 +12,7 @@
 
 import { Type } from "typebox";
 import * as fs from "node:fs";
+import { atomicWriteJson } from "./config.ts";
 import * as path from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
@@ -237,5 +238,8 @@ export interface AskAnswerFile {
 export function writeAskAnswerFile(askDir: string, toolCallId: string, payload: AskAnswerFile): void {
 	assertSafeAskId(toolCallId);
 	fs.mkdirSync(askDir, { recursive: true, mode: 0o700 });
-	fs.writeFileSync(path.join(askDir, `${toolCallId}.json`), JSON.stringify(payload), { mode: 0o600 });
+	// Atomic (tmp + rename): the blocked child polls for this file and JSON.parses it the
+	// moment it appears. A plain write leaves a window where the file exists but is empty
+	// or half-written, and the child loses the answer it was waiting for.
+	atomicWriteJson(path.join(askDir, `${toolCallId}.json`), payload);
 }

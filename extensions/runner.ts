@@ -568,6 +568,8 @@ export class DelegateRunner {
 			});
 		}
 
+		// `return await` on purpose: the run promise rejects on a spawn failure; the await is
+		// what carries that rejection to the caller instead of a detached rejection.
 		return await new Promise<RunnerOutcome>((resolve) => {
 			this.settledResolver = resolve;
 		});

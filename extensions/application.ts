@@ -37,7 +37,6 @@ import type {
 	ChildLiveState,
 	ChildConfig,
 	ResolvedChildConfig,
-	RunState,
 	RunTerminalState,
 } from "./types.ts";
 import { FeedRing, type FeedEvent } from "./transcript-feed.ts";
@@ -219,6 +218,8 @@ export class DelegateApplicationImpl implements DelegateApplication {
 			else if (raw.length > 128) return `${field} must be ≤ 128 characters.`;
 			else next[field] = raw;
 		} else if (field === "tools") {
+			// `delete` is the correct "remove the key from the JSON" here (same for the three
+			// below): `= undefined` would serialize the key as null and fail validateChildConfig.
 			if (!raw) delete next.tools;
 			else {
 				const tools = raw.split(",").map((t) => t.trim()).filter(Boolean);
@@ -413,6 +414,8 @@ export class DelegateApplicationImpl implements DelegateApplication {
 					},
 				};
 			}
+			// `return await` on purpose: the awaited promise can reject (a queued run that fails to
+			// start), and only the await forwards that rejection to the caller's catch.
 			return await new Promise<RunAttemptResult>((resolve) => {
 				const entry: QueuedRun = { request, hooks, resolve };
 				// Aborting a STILL-QUEUED call removes it (the runner wires
@@ -796,6 +799,8 @@ export class DelegateApplicationImpl implements DelegateApplication {
 
 	// ── Inspection ─────────────────────────────────────────────────────────
 
+	// One method, one boolean: `inspect(id, false)` is the idiom at 11 call sites. Splitting
+	// it into inspect()/inspectWithTranscript() would touch all of them for no behavioural gain.
 	inspect(runId?: string, includeTranscript = false): RunInspection {
 		const agentDir = this.ports.agentDir;
 		const id = runId ?? this.mostRecentRunId();

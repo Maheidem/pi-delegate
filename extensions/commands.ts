@@ -97,6 +97,8 @@ export function parseDelegateCommand(input: string, _options: ParseOptions = {})
 		return { kind: "run", role: "general", task, explicit: false, timeoutMs, ...(execution ? { execution } : {}) };
 	}
 
+	// `first` is free text from the user. An unknown verb falls THROUGH the switch to
+	// `invalid(first)` below — that is the default; a `default:` label would duplicate it.
 	switch (first) {
 		case "on":
 			return trimmed === "on" ? { kind: "enable" } : invalid("on");
