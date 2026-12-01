@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>/delegate — walkable prototype (real renders)</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header class="bar">
+	<div class="brand"><strong>/delegate</strong> <span class="tag">PROTOTYPE</span> <span class="muted">real components · fake state · nothing is saved</span></div>
+	<div class="status">
+		<span id="screen" class="pill">—</span>
+		<span id="clipped" class="pill warn hidden">clipped →</span>
+		<button id="reset" title="Start the walk over">↺ restart</button>
+	</div>
+</header>
+
+<main>
+	<section class="stage">
+		<div class="stage-head">
+			<span class="muted">TERMINAL · <span id="geom">100×30</span> · theme <span id="theme">dark</span></span>
+			<span class="muted right">↑↓ move · enter select · esc back · type to search</span>
+		</div>
+		<!-- The terminal. Cells only. This element is never restyled per-state: it is the product. -->
+		<pre id="term" class="term" tabindex="0" aria-label="terminal, click then use the keyboard"></pre>
+		<div id="flash" class="flash hidden"></div>
+	</section>
+
+	<aside class="side">
+		<section class="card">
+			<h2>Path walked</h2>
+			<ol id="path" class="path"></ol>
+			<p class="muted small">Each entry is a real key sent to the real component. The screen you see is that component's render after those keys — not a picture.</p>
+		</section>
+
+		<section class="card">
+			<h2>Project pins <span class="muted small">(.pi/delegate/config.json → child)</span></h2>
+			<pre id="pins" class="pins">{}</pre>
+			<p class="muted small">Fake state in memory. The pickers write here exactly as they write the real file.</p>
+		</section>
+
+		<section class="card">
+			<h2>Map — configure the child</h2>
+			<pre class="map" id="map"></pre>
+			<p class="muted small"><span class="real">REAL</span> = exists in 0.13.0 · <span class="sketch">SKETCH</span> = proposed, not built</p>
+			<div class="sketchbox">
+				<label><input type="checkbox" id="sketch-on"> show sketch layer</label>
+				<textarea id="sketch-notes" rows="4" placeholder="Sketch notes for this walk (kept in this browser only)…"></textarea>
+			</div>
+		</section>
+
+		<section class="card">
+			<h2>Findings</h2>
+			<ul class="findings">
+				<li><strong>10 ↓</strong> from the top of Advanced to Child model (12 knob rows, 2 unselectable).</li>
+				<li><strong>Dead end:</strong> a picker search with no match — Enter and ↓ do nothing, no hint how to leave. <span class="pill warn">product</span></li>
+				<li><strong>No direct path</strong> from the dashboard's Child section to the pickers — read-only info rows. <span class="pill sketch">sketch?</span></li>
+				<li><strong>Child tools picker is a tree</strong>: groups first (built-in · mcp all · per server), drill down with <code>→ enter</code>, mark a group with <code>space</code> to take all its tools.</li>
+			</ul>
+		</section>
+	</aside>
+</main>
+
+<script type="module" src="/app.js"></script>
+</body>
+</html>
