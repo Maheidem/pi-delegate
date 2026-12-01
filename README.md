@@ -333,6 +333,15 @@ Resolution order — **per-invocation > project > parent**:
   templates and themes are kept);
 - `trustProject` overrides the parent session's approval state for the child.
 
+**Setting it from the TUI** (v0.12.0): `/delegate` → *Configure advanced…* → the
+**Child — project scope** section edits this file directly. *Child model* opens a
+searchable picker of the **available models** (the same credential-checked list
+pi's `/model` shows, plus `(inherited)` to clear the pin and *Type a model…* for a
+custom `provider/id`); *Child thinking* opens pi's thinking-level selector (with
+`(inherited)`). Tools, context and trust are text rows (comma-separated list,
+`standard | minimal`, `true | false`; blank clears). The dashboard's
+**Child (project pins)** section shows the pins read-only.
+
 The `child` block is **project-only**: the user config never carries it
 (an attempt to put it there is diagnosed as an unknown, ignored key). A
 corrupt project file never breaks a delegation — the user config wins and

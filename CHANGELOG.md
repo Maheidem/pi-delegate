@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.13.0]
+
+- Child model and child thinking are **selectors** in the Advanced configuration panel instead of free-text rows. Child model: a searchable list of the **available models** (credential-checked, the same set pi's `/model` shows) built on pi's own `SelectList` widget, with an `(inherited)` entry to clear the pin and a *Type a model…* entry for a custom `provider/id`. Child thinking: pi's own `ThinkingSelectorComponent`, with an `(inherited)` entry. After a pick the panel re-opens on the same row showing the new value.
+- New `extensions/ui/model-picker.ts` and `tests/model-picker.test.ts` (options builder, render, preselect, filter, no-match row, escape, type-a-model).
+- Failures opening a picker are now reported (`[delegate] … picker failed`) instead of swallowed.
+
 ## [0.12.0]
 
 - Child context and child project trust became free-hand text inputs in the Advanced configuration panel (`cfg:child:context` / `cfg:child:trustProject`) instead of toggle rows that cycled between available values — matching the model/thinking/tools rows. Context accepts `standard | minimal`; trust accepts `true | false`; blank clears the pin.

@@ -25,6 +25,8 @@ import { COMMAND_NAME } from "./metadata.ts";
 import * as fsSync from "node:fs";
 import { delegateVersion } from "./version.ts";
 import { HandoffToolParams, validateHandoffSubmission, type HandoffSubmission } from "./handoff.ts";
+import { ModelPickerComponent, modelPickerOptions, INHERIT_VALUE, TYPE_VALUE } from "./ui/model-picker.ts";
+import { ThinkingSelectorComponent } from "@earendil-works/pi-coding-agent";
 import { CHILD_NOTE_TYPE, CHILD_QUESTION_TYPE, registerAskParentTool, resolveAskEnv } from "./ask.ts";
 import { parseDelegateCommand, delegateCompletions, type DelegateIntent } from "./commands.ts";
 import { DELEGATE_ROLES, isRoleName, resolveRole } from "./roles.ts";
@@ -1493,7 +1495,7 @@ export default function delegateExtension(pi: ExtensionAPI) {
 
 	// ── 5c. Advanced configuration (secondary screen, opened from home) ──────
 
-	const openAdvanced = async (ctx: ExtensionCommandContext, projectRoot: string): Promise<void> => {
+	const openAdvanced = async (ctx: ExtensionCommandContext, projectRoot: string, initialKey?: string): Promise<string | undefined> => {
 		const buildRows = (): PanelRow[] => {
 			const c = app.panelConfig();
 			return [
@@ -1515,20 +1517,20 @@ export default function delegateExtension(pi: ExtensionAPI) {
 			const child = app.projectChildConfig(projectRoot);
 			const effectiveTrust = child?.trustProject ?? ctx.isProjectTrusted();
 			return [
-				{ key: "cfg:child:model", label: "Child model", value: child?.model ?? "(inherited)", rawValue: child?.model ?? "", kind: "input", inputHint: "provider/model e.g. local-mac/Qwen3.8-27B — blank clears" },
-				{ key: "cfg:child:thinking", label: "Child thinking", value: child?.thinking ?? "(inherited)", rawValue: child?.thinking ?? "", kind: "input", inputHint: "e.g. minimal / high — blank clears" },
+				{ key: "child-model-picker", label: "Child model", value: child?.model ?? "(inherited)", kind: "action" },
+				{ key: "child-thinking-picker", label: "Child thinking", value: child?.thinking ?? "(inherited)", kind: "action" },
 				{ key: "cfg:child:tools", label: "Child tools", value: child?.tools ? (child.tools.length ? child.tools.join(", ") : "(none - handoff only)") : "(role ceiling)", rawValue: child?.tools ? child.tools.join(", ") : "", kind: "input", inputHint: "comma-separated allowlist — blank = role ceiling" },
 				{ key: "cfg:child:context", label: "Child context", value: child?.context ?? "standard", rawValue: child?.context ?? "", kind: "input", inputHint: "standard | minimal — blank clears" },
 				{ key: "cfg:child:trustProject", label: "Child project trust", value: child?.trustProject === undefined ? `(parent: ${effectiveTrust ? "approved" : "declined"})` : (child.trustProject ? "approved" : "declined"), rawValue: child?.trustProject === undefined ? "" : String(child.trustProject), kind: "input", inputHint: "true | false — blank clears" },
 			];
 		};
 		try {
-			await ctx.ui.custom(
+			const result = await ctx.ui.custom<{ action?: string }>(
 				(tui, theme, keybindings, done) =>
 					new SettingsPanel({
 						theme,
 						keybindings,
-						initialKey: "cfg:user:queueLimit",
+						initialKey,
 						snapshot: () => ({
 							title: "Advanced configuration",
 							summaryLines: ["User-wide: ~/.pi/agent/delegate/config.json · Child: project overlay (.pi/delegate/config.json)", "Esc or any action returns to Delegation"],
@@ -1537,7 +1539,7 @@ export default function delegateExtension(pi: ExtensionAPI) {
 						apply: (key: string, raw: string): string | null => {
 							const m = /^cfg:user:([A-Za-z0-9]+)$/.exec(key);
 							if (m) return app.patchConfig(m[1]!, raw);
-							const cm = /^cfg:child:(model|thinking|tools|context|trustProject)$/.exec(key);
+							const cm = /^cfg:child:(tools|context|trustProject)$/.exec(key);
 							if (cm) return app.patchProjectChildConfig(projectRoot, cm[1]!, raw);
 							return `Unknown setting '${key}'.`;
 						},
@@ -1555,6 +1557,11 @@ export default function delegateExtension(pi: ExtensionAPI) {
 								const err = app.patchProgressReportsEnabled(next);
 								return err ? { kind: "error", message: err } : { kind: "updated", message: `Progress reports: ${next ? "on" : "off"}` };
 							}
+							// Model / thinking rows open a picker (pi's list widgets) — close the
+							// panel with an action; the caller opens the picker and re-opens here.
+							if (key === "child-model-picker" || key === "child-thinking-picker") {
+								return { kind: "close", action: key };
+							}
 							return { kind: "close", action: "advanced-done" };
 						},
 						requestRender: () => tui.requestRender(),
@@ -1562,8 +1569,70 @@ export default function delegateExtension(pi: ExtensionAPI) {
 					}),
 				{ onCancel: () => ({}) } as unknown as Record<string, never>,
 			);
+			return result?.action;
 		} catch {
 			/* esc → back to home */
+			return undefined;
+		}
+	};
+
+	// ── 5c'. Child model / thinking pickers (pi's own list widgets) ─────────
+
+	/**
+	 * Pick the project child model from the available models (credential-checked,
+	 * same set pi's /model shows) with a `(inherited)` entry and a free-text
+	 * escape. Returns the chosen value, or undefined when cancelled.
+	 */
+	const pickChildModel = async (ctx: ExtensionCommandContext, current: string | undefined): Promise<string | undefined> => {
+		let available: { provider: string; id: string; name?: string }[] = [];
+		try {
+			available = (ctx.modelRegistry?.getAvailable?.() ?? []) as { provider: string; id: string; name?: string }[];
+		} catch {
+			available = [];
+		}
+		const options = modelPickerOptions(available);
+		try {
+			const result = await ctx.ui.custom<string | undefined>((tui, theme, _keybindings, done) => {
+				const picker = new ModelPickerComponent(tui, options, current, {
+					theme,
+					onSelect: (value) => done(value),
+					onCancel: () => done(undefined),
+				});
+				return picker;
+			});
+			if (result === undefined) return undefined;
+			if (result === TYPE_VALUE) {
+				return await ctx.ui.editor("Child model (provider/model)", current ?? "");
+			}
+			return result === INHERIT_VALUE ? "" : result;
+		} catch (error) {
+			say(ctx, `[delegate] model picker failed: ${(error as Error).message}`, "warning");
+			return undefined;
+		}
+	};
+
+	const INHERITED_LEVEL = "(inherited)";
+
+	/** Pick the child thinking level with pi's own ThinkingSelectorComponent. */
+	const pickChildThinking = async (ctx: ExtensionCommandContext, current: string | undefined): Promise<string | undefined> => {
+		const levels = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
+		// `(inherited)` rides as a pseudo-level so the pin can be cleared here too.
+		const items = [INHERITED_LEVEL, ...levels];
+		try {
+			const result = await ctx.ui.custom<string | undefined>((tui, theme, _keybindings, done) => {
+				const selector = new ThinkingSelectorComponent(
+					(current && items.includes(current) ? current : INHERITED_LEVEL) as never,
+					items as never,
+					(level) => done(level as string),
+					() => done(undefined),
+				);
+				return selector;
+			});
+			if (result === undefined) return undefined;
+			return result === INHERITED_LEVEL ? "" : result;
+		} catch (error) {
+			say(ctx, `[delegate] thinking picker failed: ${(error as Error).message}`, "warning");
+			return undefined;
 		}
 	};
 
@@ -1811,7 +1880,29 @@ export default function delegateExtension(pi: ExtensionAPI) {
 				continue;
 			}
 			if (action === "configure-advanced") {
-				await openAdvanced(ctx, projectRoot);
+				// Advanced panel loop: a picker row closes the panel, the picker runs,
+				// then the panel re-opens on the same row with the new value shown.
+				let cursor: string | undefined;
+				for (;;) {
+					const next = await openAdvanced(ctx, projectRoot, cursor);
+					if (next !== "child-model-picker" && next !== "child-thinking-picker") break;
+					cursor = next;
+					if (next === "child-model-picker") {
+						const current = app.projectChildConfig(projectRoot)?.model;
+						const picked = await pickChildModel(ctx, current);
+						if (picked !== undefined) {
+							const err = picked === "" ? app.patchProjectChildConfig(projectRoot, "model", "") : app.patchProjectChildConfig(projectRoot, "model", picked);
+							if (err) say(ctx, `[delegate] ${err}`, "warning");
+						}
+					} else {
+						const current = app.projectChildConfig(projectRoot)?.thinking;
+						const picked = await pickChildThinking(ctx, current);
+						if (picked !== undefined) {
+							const err = app.patchProjectChildConfig(projectRoot, "thinking", picked);
+							if (err) say(ctx, `[delegate] ${err}`, "warning");
+						}
+					}
+				}
 				continue;
 			}
 			if (action === "doctor") {
