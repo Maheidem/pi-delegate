@@ -305,7 +305,9 @@ export default function delegateExtension(pi: ExtensionAPI) {
 
 	const thinkingOf = (ctx: ExtensionContext): string | undefined => {
 		try {
-			return (ctx as unknown as { thinkingLevel?: string }).thinkingLevel ?? pi.getThinkingLevel() ?? undefined;
+			// SAFETY: older pi builds type ExtensionContext without thinkingLevel; the field is read
+	// defensively and the fallback below covers its absence.
+	return (ctx as unknown as { thinkingLevel?: string }).thinkingLevel ?? pi.getThinkingLevel() ?? undefined;
 		} catch {
 			return undefined;
 		}
@@ -677,7 +679,9 @@ export default function delegateExtension(pi: ExtensionAPI) {
 				return renderToolResultCard(theme, { header, lead: d.role, state: d.state, stateBits: bits, detailLines });
 			}
 			// Expanded: identity + canonical summary + resume hint.
-			const summary = formatRunSummary(result as unknown as DelegateRunResult);
+			// SAFETY: pi hands the renderer a loosely-typed `result`; the delegate only ever registers this
+	// renderer for DelegateRunResult payloads (registerToolResultCard below).
+	const summary = formatRunSummary(result as unknown as DelegateRunResult);
 			const detailLines: ToolCardLine[] = [];
 			if (d.childConfig) {
 				const bits: string[] = [];
@@ -1713,6 +1717,8 @@ export default function delegateExtension(pi: ExtensionAPI) {
 						requestRender: () => tui.requestRender(),
 						done,
 					}),
+				// SAFETY: ui.custom's option bag is structurally `{ onCancel }`; the host types the
+				// no-result option as Record<string, never>. The callback is what closes on esc.
 				{ onCancel: () => ({}) } as unknown as Record<string, never>,
 			);
 			return result?.action;
@@ -1892,8 +1898,10 @@ export default function delegateExtension(pi: ExtensionAPI) {
 						}, 1000);
 						return panel;
 					},
+					// SAFETY: the same `{ onCancel }` option bag as every other ui.custom call here.
 					{
 						onCancel: () => ({ /* esc closes */ }),
+					// SAFETY: the same `{ onCancel }` option bag as every other ui.custom call here.
 					} as unknown as Record<string, never>,
 				);
 			} catch {

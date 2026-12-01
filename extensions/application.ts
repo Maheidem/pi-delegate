@@ -42,7 +42,7 @@ import type {
 } from "./types.ts";
 import { FeedRing, type FeedEvent } from "./transcript-feed.ts";
 import { decodeTranscriptRecord, isTerminalRunState } from "./types.ts";
-import { applyProjectOverlay, clampConfigField, formatDuration, normalizeConfig, parseDuration, projectConfigPath, resolveChildConfig, resolveRunTimeouts, saveConfig, saveProjectConfig, validateChildConfig, type DelegateConfigV1 } from "./config.ts";
+import { applyProjectOverlay, type ProjectOverlay, clampConfigField, formatDuration, normalizeConfig, parseDuration, projectConfigPath, resolveChildConfig, resolveRunTimeouts, saveConfig, saveProjectConfig, validateChildConfig, type DelegateConfigV1 } from "./config.ts";
 import { EMPTY_USAGE, type SteerRecord } from "./types.ts";
 import { isRoleName, resolveRole, rolePromptExists, DELEGATE_ROLES } from "./roles.ts";
 import type { DelegateRole } from "./types.ts";
@@ -143,6 +143,8 @@ export class DelegateApplicationImpl implements DelegateApplication {
 	 * (dashboard edits). Returns an error string or null.
 	 */
 	patchConfig(key: string, rawValue: string): string | null {
+		// SAFETY: DelegateConfigV1 is a plain JSON object of known scalar/nested keys; the spread below
+	// re-normalizes through normalizeConfig, which validates every key again.
 		const current = this.liveConfig as unknown as Record<string, unknown>;
 		if (!(key in current)) return `Unknown setting '${key}'.`;
 		const num = parseSettingValue(rawValue);
@@ -236,7 +238,9 @@ export class DelegateApplicationImpl implements DelegateApplication {
 		if (Object.keys(next).length === 0) delete project.child;
 		else project.child = next;
 		try {
-			saveProjectConfig(projectRoot, { child: project.child as ChildConfig | undefined } as Record<string, unknown> as Partial<DelegateConfigV1>);
+			// project.child is `unknown` (it came from JSON.parse): validate it, never cast it.
+			const child = project.child && typeof project.child === "object" && !Array.isArray(project.child) ? (project.child as ChildConfig) : undefined;
+			saveProjectConfig(projectRoot, { child });
 			return null;
 		} catch (error) {
 			return `Save failed: ${(error as Error).message}`;
@@ -261,7 +265,9 @@ export class DelegateApplicationImpl implements DelegateApplication {
 			return `Unknown execution mode '${value}'.`;
 		}
 		try {
-			const { config } = normalizeConfig({ ...(this.liveConfig as unknown as Record<string, unknown>), defaultExecution: value });
+			// SAFETY: DelegateConfigV1 is a plain JSON object; normalizeConfig re-validates every key.
+	// SAFETY: DelegateConfigV1 is a plain JSON object; normalizeConfig re-validates every key.
+	const { config } = normalizeConfig({ ...(this.liveConfig as unknown as Record<string, unknown>), defaultExecution: value });
 			saveConfig(this.ports.agentDir, config);
 			this.liveConfig = config;
 			return null;
@@ -276,6 +282,7 @@ export class DelegateApplicationImpl implements DelegateApplication {
 	 */
 	patchProgressReportsEnabled(value: boolean): string | null {
 		try {
+			// SAFETY: DelegateConfigV1 is a plain JSON object; normalizeConfig re-validates every key.
 			const { config } = normalizeConfig({
 				...(this.liveConfig as unknown as Record<string, unknown>),
 				progressReports: { ...this.liveConfig.progressReports, enabled: value },
@@ -611,15 +618,11 @@ export class DelegateApplicationImpl implements DelegateApplication {
 			// Strip the overlay's diagnostic keys so only real config fields
 			// reach the runner (a spurious key would survive into metadata).
 			const overlay = applyProjectOverlay(this.liveConfig, request.projectRoot);
-			const { projectOverrides, projectSetKeys, projectCorrupt, projectDiagnostics: _pd, ...rest } = overlay as unknown as DelegateConfigV1 & {
-				projectOverrides: string[];
-				projectSetKeys: string[];
-				projectCorrupt?: string;
-				projectDiagnostics?: string[];
-			};
-			void projectSetKeys; // display-only; run resolution uses projectOverrides
+			// projectOverrides IS read below; the other overlay fields are only stripped here
+			// (…rest = the config alone) — their provenance is read by the callers that need it.
+			const { projectOverrides, projectSetKeys: _psk, projectCorrupt: _pc, projectDiagnostics: _pd, ...rest } = overlay;
 			projectSetsHard = projectOverrides.includes("hardTimeoutMs");
-			baseCfg = { ...(rest as unknown as DelegateConfigV1) } as DelegateConfigV1;
+			baseCfg = { ...rest };
 		}
 
 		// Timeout resolution: per-invocation > project > user (baseCfg carries
@@ -833,13 +836,9 @@ export class DelegateApplicationImpl implements DelegateApplication {
 			userInactivityMs: cfg.inactivityTimeoutMs,
 		};
 		if (projectRoot) {
-			const overlay = applyProjectOverlay(cfg, projectRoot) as unknown as DelegateConfigV1 & {
-				projectOverrides: string[];
-				projectSetKeys: string[];
-				projectCorrupt?: string;
-			};
+				const overlay: ProjectOverlay = applyProjectOverlay(cfg, projectRoot);
 			const { projectOverrides, projectSetKeys, projectCorrupt, ...rest } = overlay;
-			const eff = rest as unknown as DelegateConfigV1;
+			const eff: DelegateConfigV1 = rest;
 			// Provenance (source) keeps the override semantics: the effective value
 			// only comes "from the project" when it differs. Reporting does not:
 			// projectHardMs is present whenever the key is in the project FILE, so a

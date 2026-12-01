@@ -230,6 +230,8 @@ export function feedEventsFromTranscript(
 							break;
 						}
 						const blocks = m.content ?? [];
+						// SAFETY: `rec` is a decoded transcript record of type tool_execution_*; those records
+						// carry toolName. Other record kinds never reach this branch (the switch above).
 						const handoff = rec as unknown as { toolName?: string };
 						void handoff;
 						let text = "";

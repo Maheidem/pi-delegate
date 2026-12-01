@@ -506,6 +506,8 @@ export class DelegateRunner {
 
 		const onStderr = (chunk: Buffer) => {
 			try {
+				// SAFETY: ChildProcess.stderr is a Writable that MAY expose a numeric fd; the fd path is the
+				// fast append, the else-branch falls back to the stream. A null/undefined fd is handled.
 				const fd = (stderr as unknown as { fd: number | null }).fd;
 				if (typeof fd === "number") fs.appendFileSync(fd, chunk);
 				else stderr.write(chunk);

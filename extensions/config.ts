@@ -585,11 +585,16 @@ export function projectConfigPath(projectRoot: string): string {
  *    is in the file); its effective value then equals the base value.
  * Returns a NEW config object; the base is never mutated.
  */
-export function applyProjectOverlay(
-	base: DelegateConfigV1,
-	projectRoot: string,
-): DelegateConfigV1 & { projectOverrides: string[]; projectSetKeys: string[]; projectCorrupt?: string; projectDiagnostics: string[] } {
-	const result: DelegateConfigV1 & { projectOverrides: string[]; projectSetKeys: string[]; projectCorrupt?: string; projectDiagnostics: string[] } = {
+/** The user config with the project overlay applied, plus WHERE each override came from. */
+export interface ProjectOverlay extends DelegateConfigV1 {
+	projectOverrides: string[];
+	projectSetKeys: string[];
+	projectCorrupt?: string;
+	projectDiagnostics: string[];
+}
+
+export function applyProjectOverlay(base: DelegateConfigV1, projectRoot: string): ProjectOverlay {
+	const result: ProjectOverlay = {
 		...base,
 		projectOverrides: [],
 		projectSetKeys: [],
@@ -664,13 +669,10 @@ export function loadConfigCascade(
 		return { ...base, projectOverrides: [], projectSetKeys: [] };
 	}
 	const overlay = applyProjectOverlay(base.config, projectRoot);
-	const { projectOverrides, projectSetKeys, projectCorrupt, projectDiagnostics, ...rest } = overlay as unknown as DelegateConfigV1 & {
-		projectOverrides: string[];
-		projectSetKeys: string[];
-		projectCorrupt?: string;
-		projectDiagnostics?: string[];
-	};
-	const config: DelegateConfigV1 = { ...(rest as unknown as DelegateConfigV1) };
+		// The four overlay fields are stripped here (…rest = the config alone); they are read by
+	// the callers that need provenance, not on this path.
+	const { projectOverrides: _po, projectSetKeys: _psk, projectCorrupt: _pc, projectDiagnostics: _pdiag, ...rest } = overlay;
+	const config: DelegateConfigV1 = { ...rest };
 	return {
 		...base,
 		config,

@@ -128,6 +128,9 @@ export function openAppendStream(filePath: string): fs.WriteStream {
 	// Open synchronously so fd exists before the first append — evidence is
 	// durable even if completion is read immediately after finalize.
 	const fd = fs.openSync(filePath, "a", 0o600);
+	// SAFETY: Node's createWriteStream overloads do not expose the { fd, autoClose } form with
+	// `undefined` as the path; the fd overload exists at runtime (fd wins over path). The fd is
+	// opened above with mode 0o600, so the file is private from birth.
 	const mk = fs.createWriteStream as unknown as (
 		source: unknown,
 		options: { fd: number; autoClose: boolean },
@@ -167,6 +170,8 @@ export function appendTranscriptRecord(
 		};
 	}
 	const line = JSON.stringify(record) + "\n";
+	// SAFETY: fs.WriteStream MAY expose a numeric fd (it does for the fd-opened streams openRun
+	// creates); the fd path is the durable append, the else-branch falls back to the stream.
 	const fd = (stdoutStream as unknown as { fd: number | null }).fd;
 	if (typeof fd === "number") {
 		fs.appendFileSync(fd, line, "utf8");

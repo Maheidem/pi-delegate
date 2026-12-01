@@ -273,9 +273,9 @@ export interface BackgroundManagerPorts {
 		content: string;
 		display: true;
 		details: Record<string, unknown>;
-	}, options: { deliverAs: "steer"; triggerTurn: boolean }): unknown;
+	}, options: { deliverAs: "steer"; triggerTurn: boolean }): void;
 	/** pi.appendEntry(customType, data) — wired by the adapter. */
-	appendEntry(customType: string, data: unknown): unknown;
+	appendEntry(customType: string, data: unknown): void;
 	/** Live config accessor (slot limit). */
 	maxBackgroundRuns(): number;
 	/** Renders a terminal DelegateRunResult to text (formatRunText). */

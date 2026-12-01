@@ -46,6 +46,8 @@ function parseModeEntry(data: unknown): DelegateModeEntryV1 | null {
 	if (typeof d.enabled !== "boolean") return null;
 	if (typeof d.changedAt !== "string" || !d.changedAt) return null;
 	if (d.source !== "command") return null;
+	// SAFETY: every field of DelegateModeEntryV1 is checked just above (schemaVersion, enabled,
+	// changedAt, source); this is the narrowed value re-typed after validation, not a blind cast.
 	return d as unknown as DelegateModeEntryV1;
 }
 

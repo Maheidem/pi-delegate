@@ -224,6 +224,8 @@ export function renderHandoff(h: HandoffSubmission, opts?: { partial?: boolean }
 /** TypeBox parameter schema for the child-side `handoff` tool registration. */
 export const HandoffToolParams = t.Object({
 	outcome: t.Union(
+		// SAFETY: HANDOFF_OUTCOMES is a non-empty const tuple, so .map() yields a non-empty array — the
+		// [head, ...tail] shape t.Union requires. The compiler cannot see the non-emptiness through .map().
 		HANDOFF_OUTCOMES.map((o) => t.Literal(o)) as unknown as [ReturnType<typeof t.Literal>, ...Array<ReturnType<typeof t.Literal>>],
 		{ description: "done | partial | blocked" },
 	),
@@ -236,7 +238,8 @@ export const HandoffToolParams = t.Object({
 			t.Object({
 				path: t.String({ maxLength: LIMITS.strMax }),
 				action: t.Union(
-					HANDOFF_CHANGE_ACTIONS.map((a) => t.Literal(a)) as unknown as [ReturnType<typeof t.Literal>, ...Array<ReturnType<typeof t.Literal>>],
+					// SAFETY: same as above — HANDOFF_CHANGE_ACTIONS is a non-empty const tuple.
+		HANDOFF_CHANGE_ACTIONS.map((a) => t.Literal(a)) as unknown as [ReturnType<typeof t.Literal>, ...Array<ReturnType<typeof t.Literal>>],
 				),
 				note: t.Optional(t.String({ maxLength: LIMITS.strMax })),
 			}),
@@ -248,7 +251,8 @@ export const HandoffToolParams = t.Object({
 			t.Object({
 				command: t.String({ maxLength: LIMITS.strMax }),
 				result: t.Union(
-					HANDOFF_VERIFY_RESULTS.map((r) => t.Literal(r)) as unknown as [ReturnType<typeof t.Literal>, ...Array<ReturnType<typeof t.Literal>>],
+					// SAFETY: same as above — HANDOFF_VERIFY_RESULTS is a non-empty const tuple.
+		HANDOFF_VERIFY_RESULTS.map((r) => t.Literal(r)) as unknown as [ReturnType<typeof t.Literal>, ...Array<ReturnType<typeof t.Literal>>],
 				),
 				note: t.Optional(t.String({ maxLength: LIMITS.strMax })),
 			}),
