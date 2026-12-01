@@ -236,7 +236,7 @@ export function feedEventsFromTranscript(
 						void handoff;
 						let text = "";
 						for (const b of blocks) if (b?.type === "text" && b.text?.trim()) text = b.text;
-						if (text.trim()) events.push({ atMs, kind: "assistant", detail: text.split("\n").filter(Boolean)[0] ?? text });
+						if (text.trim()) events.push({ atMs, kind: "assistant", detail: text.split("\n").find((l) => l.trim() !== "") ?? text });
 						break;
 					}
 					case "agent_settled":

@@ -42,7 +42,7 @@ export interface RpcParserOptions {
 export const DEFAULT_MAX_RECORD_BYTES = 8 * 1024 * 1024; // 8 MiB
 
 function isArgsObject(value: unknown): value is Record<string, unknown> {
-	return !!value && typeof value === "object" && !Array.isArray(value);
+	return value !== null && value !== undefined && typeof value === "object" && !Array.isArray(value);
 }
 export const DEFAULT_MALFORMED_THRESHOLD = 10;
 

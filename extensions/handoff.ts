@@ -49,7 +49,7 @@ const LIMITS = {
 } as const;
 
 function isRecord(v: unknown): v is Record<string, unknown> {
-	return !!v && typeof v === "object" && !Array.isArray(v);
+	return v !== null && v !== undefined && typeof v === "object" && !Array.isArray(v);
 }
 
 function str(v: unknown): string | null {

@@ -61,6 +61,7 @@ import {
 	BackgroundManager,
 	BACKGROUND_RESULT_TYPE,
 	backgroundResultDisplay,
+	backgroundStateWord,
 	deriveBackgroundDescription,
 	formatBackgroundDetailText,
 	formatBackgroundInventoryText,
@@ -71,6 +72,16 @@ import {
 	validateBackgroundDescription,
 	type BackgroundLiveView,
 } from "./background.ts";
+
+/**
+ * pi hands `message.content` as a string or as an array of content blocks.
+ * The five renderers below all need it as text — one place decides how.
+ */
+function messageText(raw: unknown): string {
+	if (typeof raw === "string") return raw;
+	if (Array.isArray(raw)) return raw.map((b) => (b as { text?: string })?.text ?? "").join("\n");
+	return "";
+}
 
 /** Stable command-driven handoff custom message type (§6.4). */
 const HANDOFF_CUSTOM_TYPE = "delegate-handoff";
@@ -416,11 +427,7 @@ export default function delegateExtension(pi: ExtensionAPI) {
 
 	const formatRunText = (res: DelegateRunResult): string => {
 		const d = res.details;
-		const stateLabel =
-			d.state === "succeeded" ? "completed"
-			: d.state === "cancelled" ? "cancelled"
-			: d.state.startsWith("timed_out") ? d.state.replace("_", " ")
-			: d.state;
+		const stateLabel = backgroundStateWord(d.state);
 		const secs = Math.round(d.durationMs / 1000);
 		const head =
 			`[delegate v${delegateVersion()} · ${d.runId} · ${d.role} · ${stateLabel} in ${secs}s` +
@@ -920,10 +927,7 @@ export default function delegateExtension(pi: ExtensionAPI) {
 	pi.registerMessageRenderer(CHILD_QUESTION_TYPE, (message: { content?: string | unknown[]; details?: unknown }, _options: unknown, theme: any) => {
 		const d = (message.details ?? {}) as { runId?: string; description?: string; topic?: string };
 		const raw = message.content;
-		const text =
-			typeof raw === "string" ? raw
-			: Array.isArray(raw) ? raw.map((b) => (b as { text?: string })?.text ?? "").join("\n")
-			: "";
+		const text = messageText(raw);
 		const parts = text.split("\n\n");
 		const body = parts.length > 2 ? parts.slice(2).join("\n\n") : text;
 		const text2 = `${EVENT_GLYPHS.question} background ${(d.runId ?? "?").slice(-12)}${d.description ? ` · ${d.description}` : ""}: asks (${d.topic ?? "?"})\n\n${body}`;
@@ -934,10 +938,7 @@ export default function delegateExtension(pi: ExtensionAPI) {
 	pi.registerMessageRenderer(CHILD_NOTE_TYPE, (message: { content?: string | unknown[]; details?: unknown }, _options: unknown, theme: any) => {
 		const d = (message.details ?? {}) as { runId?: string; description?: string; topic?: string };
 		const raw = message.content;
-		const text =
-			typeof raw === "string" ? raw
-			: Array.isArray(raw) ? raw.map((b) => (b as { text?: string })?.text ?? "").join("\n")
-			: "";
+		const text = messageText(raw);
 		const parts = text.split("\n\n");
 		const body = parts.length > 2 ? parts.slice(2).join("\n\n") : text;
 		const text2 = `${EVENT_GLYPHS.note} background ${(d.runId ?? "?").slice(-12)}${d.description ? ` · ${d.description}` : ""}: note (${d.topic ?? "?"})\n\n${body}`;
@@ -950,11 +951,11 @@ export default function delegateExtension(pi: ExtensionAPI) {
 	pi.registerMessageRenderer(HANDOFF_CUSTOM_TYPE, (message: { content?: string | unknown[]; details?: unknown }, _options: unknown, theme: any) => {
 		const d = (message.details ?? {}) as { runId?: string; role?: string; state?: string };
 		const raw = message.content;
-		const text =
-			typeof raw === "string" ? raw
-			: Array.isArray(raw) ? raw.map((b) => (b as { text?: string })?.text ?? "").join("\n")
-			: "";
-		const g = d.state === "succeeded" ? EVENT_GLYPHS.handoff : d.state === "failed" ? EVENT_GLYPHS.failed : EVENT_GLYPHS.settled;
+		const text = messageText(raw);
+		// succeeded → the handoff glyph; failed → ✗; any other terminal state → settled
+		let g: string = EVENT_GLYPHS.settled;
+		if (d.state === "succeeded") g = EVENT_GLYPHS.handoff;
+		else if (d.state === "failed") g = EVENT_GLYPHS.failed;
 		const text2 = `${g} delegate ${d.runId ?? "?"} · ${d.role ?? "?"} · ${d.state ?? "?"}\n\n${text}`;
 		const spec = eventCardSpec(text2);
 		return new EventCard(theme, spec ?? { label: text2, bodyLines: [] });
@@ -965,10 +966,7 @@ export default function delegateExtension(pi: ExtensionAPI) {
 	pi.registerMessageRenderer(PROGRESS_TYPE, (message: { content?: string | unknown[]; details?: unknown }, _options: unknown, theme: any) => {
 		const d = (message.details ?? {}) as { runId?: string; description?: string };
 		const raw = message.content;
-		const text =
-			typeof raw === "string" ? raw
-			: Array.isArray(raw) ? raw.map((b) => (b as { text?: string })?.text ?? "").join("\n")
-			: "";
+		const text = messageText(raw);
 		const text2 = progressDisplay(text, d);
 		// progress is frequent and low-weight: the accent label alone, no box
 		const { label } = eventCardSpec(text2) ?? { label: text2, bodyLines: [] };
@@ -980,10 +978,7 @@ export default function delegateExtension(pi: ExtensionAPI) {
 	pi.registerMessageRenderer(BACKGROUND_RESULT_TYPE, (message: { content?: string | unknown[]; details?: unknown }, _options: unknown, theme: any) => {
 		const d = (message.details ?? {}) as { runId?: string; state?: string; description?: string };
 		const raw = message.content;
-		const text =
-			typeof raw === "string" ? raw
-			: Array.isArray(raw) ? raw.map((b) => (b as { text?: string })?.text ?? "").join("\n")
-			: "";
+		const text = messageText(raw);
 		const text2 = backgroundResultDisplay(text, d); // picks its own glyph from the state
 		const spec = eventCardSpec(text2);
 		return new EventCard(theme, spec ?? { label: text2, bodyLines: [] });
@@ -1293,7 +1288,7 @@ export default function delegateExtension(pi: ExtensionAPI) {
 		if (!cc) return null;
 		const parts: string[] = [];
 		if (cc.model) {
-			const sourceLabel = cc.modelSource === "per-invocation" ? "pinned" : cc.modelSource === "project" ? "pinned by project" : "inherited";
+			const sourceLabel = cc.modelSource === "per-invocation" ? "pinned" : cc.modelSource === "project" ? "pinned by project" : "inherited"; // 3-way label, flat
 			parts.push(`${cc.model} (${sourceLabel})`);
 		}
 		if (cc.thinking) parts.push(`thinking ${cc.thinking}`);
@@ -1309,7 +1304,8 @@ export default function delegateExtension(pi: ExtensionAPI) {
 			`[delegate doctor] ${report.ok ? "OK" : "ISSUES FOUND"}`,
 			`version: v${delegateVersion()} (loaded at session start; /reload picks up newer installs)`,
 		];
-		for (const c of report.checks) lines.push(`  ${c.status === "ok" ? "✓" : c.status === "warning" ? "!" : "✗"} ${c.name}: ${c.detail}`);
+		const CHECK_GLYPH: Record<string, string> = { ok: "✓", warning: "!" };
+		for (const c of report.checks) lines.push(`  ${CHECK_GLYPH[c.status] ?? "✗"} ${c.name}: ${c.detail}`);
 		// Resolved child config (project overlay + per-invocation > parent):
 		// shows the shape the next delegation will actually run with.
 		if (ctx) {

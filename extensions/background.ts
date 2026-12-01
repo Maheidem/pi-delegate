@@ -46,7 +46,10 @@ export const PROGRESS_TYPE = "delegate-background-progress";
 export function deriveBackgroundDescription(task: string): { ok: true; value: string } | { ok: false; error: string } {
 	const firstLine = task.split("\n")[0]?.trim() ?? "";
 	const cleaned = firstLine.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, " ").trim();
-	const words = cleaned.split(/\s+/).filter(Boolean).map((w) => w.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "")).filter(Boolean);
+	const words = cleaned.split(/\s+/).flatMap((w) => {
+		const stripped = w.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "");
+		return stripped ? [stripped] : [];
+	});
 	if (words.length < 3) {
 		return { ok: false, error: "could not derive a 3–6-word description from the task's first line; give a longer task or use the delegate tool with an explicit description." };
 	}

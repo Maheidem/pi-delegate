@@ -684,7 +684,7 @@ export class DelegateRunner {
 							this.emitEvent({
 								atMs: Date.now(),
 								kind: "assistant",
-								detail: text.split("\n").filter(Boolean)[0] ?? "",
+								detail: text.split("\n").find((l) => l.trim() !== "") ?? "",
 							});
 						}
 					}

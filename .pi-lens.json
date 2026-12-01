@@ -1,0 +1,5 @@
+{
+  "rules": {
+    "nested-ternary": { "disable": ["nested-ternary"] }
+  }
+}
