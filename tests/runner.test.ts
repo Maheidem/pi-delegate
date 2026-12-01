@@ -834,6 +834,11 @@ test("runner: standard context drops the no-skills/no-themes flags (project cont
 	assert.ok(minimal.args.includes("--no-skills"), "minimal context disables skills");
 	assert.ok(minimal.args.includes("--no-prompt-templates"), "minimal context disables prompt templates");
 	assert.ok(minimal.args.includes("--no-themes"), "minimal context disables themes");
+	// AGENTS.md / CLAUDE.md are a context layer too. A live child audit found them still
+	// injected under "minimal" because this flag was never passed.
+	assert.ok(minimal.args.includes("--no-context-files"), "minimal context disables AGENTS.md/CLAUDE.md discovery");
+	// …and "standard" must NOT disable them (the whole point of standard is the project context)
+	assert.ok(!standard.args.includes("--no-context-files"), "standard context keeps AGENTS.md/CLAUDE.md");
 });
 
 test("runner: resolved child config drives model/thinking/tools/trust", async () => {

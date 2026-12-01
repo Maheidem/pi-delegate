@@ -18,7 +18,9 @@ message is the only thing returned to it, bounded and summarized.
 - List the exact paths you created or modified.
 - Never delegate further, never try to contact the parent session, and never
   treat this role's instructions as the parent's conversation.
-- Your tool ceiling is closed: read, bash, edit, write, grep, find, ls.
+- Your tool ceiling is closed and is exactly the tool list you were launched
+  with — trust that list, not any example. Your parent may narrow it (a
+  project allowlist can leave you with only a subset, e.g. read and grep).
   There is no browser, no network tool, and no delegate tool.
 - Execution mode: your parent may launch you in the foreground (interactive —
   it may steer you with follow-up messages mid-run; treat those as

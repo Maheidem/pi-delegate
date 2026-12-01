@@ -213,7 +213,9 @@ export function buildChildArgs(
 	// standard context (the default) keeps the child's skills, prompt
 	// templates and themes — only an explicit child.context: "minimal" disables them.
 	if ((child?.context ?? "standard") === "minimal") {
-		args.push("--no-skills", "--no-prompt-templates", "--no-themes");
+		// "minimal" = none of the project's context layers. AGENTS.md / CLAUDE.md are one of
+		// them: without --no-context-files they were still injected (found by a live child audit).
+		args.push("--no-skills", "--no-prompt-templates", "--no-themes", "--no-context-files");
 	}
 	args.push("--append-system-prompt", role.promptPath);
 	const trust = child?.trustProject ?? req.projectTrusted;
