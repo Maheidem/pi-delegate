@@ -26,6 +26,9 @@ import * as fsSync from "node:fs";
 import { delegateVersion } from "./version.ts";
 import { HandoffToolParams, validateHandoffSubmission, type HandoffSubmission } from "./handoff.ts";
 import { ModelPickerComponent, modelPickerOptions, INHERIT_VALUE, TYPE_VALUE } from "./ui/model-picker.ts";
+import { ToolsPickerComponent } from "./ui/tools-picker.ts";
+import { toolsSummary } from "./tools-tree.ts";
+import { ChoicePickerComponent, DEFAULT_CHOICE, type ChoiceSpec } from "./ui/choice-picker.ts";
 import { ThinkingSelectorComponent } from "@earendil-works/pi-coding-agent";
 import { CHILD_NOTE_TYPE, CHILD_QUESTION_TYPE, registerAskParentTool, resolveAskEnv } from "./ask.ts";
 import { parseDelegateCommand, delegateCompletions, type DelegateIntent } from "./commands.ts";
@@ -1520,9 +1523,9 @@ export default function delegateExtension(pi: ExtensionAPI) {
 			return [
 				{ key: "child-model-picker", label: "Child model", value: child?.model ?? "(inherited)", kind: "action" },
 				{ key: "child-thinking-picker", label: "Child thinking", value: child?.thinking ?? "(inherited)", kind: "action" },
-				{ key: "cfg:child:tools", label: "Child tools", value: child?.tools ? (child.tools.length ? child.tools.join(", ") : "(none - handoff only)") : "(role ceiling)", rawValue: child?.tools ? child.tools.join(", ") : "", kind: "input", inputHint: "comma-separated allowlist — blank = role ceiling" },
-				{ key: "cfg:child:context", label: "Child context", value: child?.context ?? "standard", rawValue: child?.context ?? "", kind: "input", inputHint: "standard | minimal — blank clears" },
-				{ key: "cfg:child:trustProject", label: "Child project trust", value: child?.trustProject === undefined ? `(parent: ${effectiveTrust ? "approved" : "declined"})` : (child.trustProject ? "approved" : "declined"), rawValue: child?.trustProject === undefined ? "" : String(child.trustProject), kind: "input", inputHint: "true | false — blank clears" },
+				{ key: "child-tools-picker", label: "Child tools", value: toolsSummary(child?.tools), kind: "action" },
+				{ key: "child-context-picker", label: "Child context", value: child?.context ?? "standard", kind: "action" },
+				{ key: "child-trust-picker", label: "Child project trust", value: child?.trustProject === undefined ? `(parent: ${effectiveTrust ? "approved" : "declined"})` : (child.trustProject ? "approved" : "declined"), kind: "action" },
 			];
 		};
 		try {
@@ -1540,8 +1543,6 @@ export default function delegateExtension(pi: ExtensionAPI) {
 						apply: (key: string, raw: string): string | null => {
 							const m = /^cfg:user:([A-Za-z0-9]+)$/.exec(key);
 							if (m) return app.patchConfig(m[1]!, raw);
-							const cm = /^cfg:child:(tools|context|trustProject)$/.exec(key);
-							if (cm) return app.patchProjectChildConfig(projectRoot, cm[1]!, raw);
 							return `Unknown setting '${key}'.`;
 						},
 						activate: (key): PanelActionResult => {
@@ -1560,7 +1561,7 @@ export default function delegateExtension(pi: ExtensionAPI) {
 							}
 							// Model / thinking rows open a picker (pi's list widgets) — close the
 							// panel with an action; the caller opens the picker and re-opens here.
-							if (key === "child-model-picker" || key === "child-thinking-picker") {
+							if (CHILD_PICKER_ROWS.has(key)) {
 								return { kind: "close", action: key };
 							}
 							return { kind: "close", action: "advanced-done" };
@@ -1610,6 +1611,68 @@ export default function delegateExtension(pi: ExtensionAPI) {
 			say(ctx, `[delegate] model picker failed: ${(error as Error).message}`, "warning");
 			return undefined;
 		}
+	};
+
+	const CHILD_PICKER_ROWS = new Set(["child-model-picker", "child-thinking-picker", "child-tools-picker", "child-context-picker", "child-trust-picker"]);
+
+	/**
+	 * Pick the child tools allowlist from the registered tools — three-level tree
+	 * (groups → tools), multi-select. Returns the confirmed list, "" for
+	 * "(role ceiling)" (clear the pin), or undefined when cancelled.
+	 */
+	const pickChildTools = async (ctx: ExtensionCommandContext, current: string[] | undefined): Promise<string[] | "" | undefined> => {
+		const registered = [...pi.getAllTools().map((t: { name: string }) => t.name)].sort();
+		try {
+			return await ctx.ui.custom<string[] | "" | undefined>((tui, theme, keybindings, done) => {
+				return new ToolsPickerComponent(tui, registered, current, {
+					theme,
+					keybindings,
+					onConfirm: (tools) => done(tools === undefined ? "" : tools),
+					onCancel: () => done(undefined),
+				});
+			});
+		} catch (error) {
+			say(ctx, `[delegate] tools picker failed: ${(error as Error).message}`, "warning");
+			return undefined;
+		}
+	};
+
+	/**
+	 * Pick a closed-vocabulary child setting (context, trust).
+	 * Returns the chosen value, "" for the default row (clear the pin), or undefined on cancel.
+	 */
+	const pickChildChoice = async (ctx: ExtensionCommandContext, spec: ChoiceSpec, current: string | boolean | undefined): Promise<string | undefined> => {
+		try {
+			const result = await ctx.ui.custom<string | undefined>((tui, theme, keybindings, done) => {
+				return new ChoicePickerComponent(tui, spec, current, {
+					theme,
+					keybindings,
+					onSelect: (value) => done(value),
+					onCancel: () => done(undefined),
+				});
+			});
+			if (result === undefined) return undefined; // cancelled
+			return result === DEFAULT_CHOICE ? "" : result; // "" = the default row → clear the pin
+		} catch (error) {
+			say(ctx, `[delegate] ${spec.title.toLowerCase()} picker failed: ${(error as Error).message}`, "warning");
+			return undefined;
+		}
+	};
+
+	const CONTEXT_SPEC: ChoiceSpec = {
+		title: "Child context",
+		defaultLabel: "standard",
+		defaultDesc: "default · skills, prompt templates and themes — same as your session",
+		choices: [{ value: "minimal", desc: "none of them (--no-skills --no-prompt-templates --no-themes)" }],
+	};
+	const TRUST_SPEC: ChoiceSpec = {
+		title: "Child project trust",
+		defaultLabel: "(parent)",
+		defaultDesc: "default · same decision as your session",
+		choices: [
+			{ value: "true", label: "approved", desc: "trust the project's local files even if you did not" },
+			{ value: "false", label: "declined", desc: "do not trust them even if you did" },
+		],
 	};
 
 	const INHERITED_LEVEL = "(inherited)";
@@ -1766,7 +1829,7 @@ export default function delegateExtension(pi: ExtensionAPI) {
 				let cursor: string | undefined;
 				for (;;) {
 					const next = await openAdvanced(ctx, projectRoot, cursor);
-					if (next !== "child-model-picker" && next !== "child-thinking-picker") break;
+					if (next === undefined || !CHILD_PICKER_ROWS.has(next)) break; // esc / non-picker action → done
 					cursor = next;
 					if (next === "child-model-picker") {
 						const current = app.projectChildConfig(projectRoot)?.model;
@@ -1775,11 +1838,26 @@ export default function delegateExtension(pi: ExtensionAPI) {
 							const err = picked === "" ? app.patchProjectChildConfig(projectRoot, "model", "") : app.patchProjectChildConfig(projectRoot, "model", picked);
 							if (err) say(ctx, `[delegate] ${err}`, "warning");
 						}
-					} else {
+					} else if (next === "child-thinking-picker") {
 						const current = app.projectChildConfig(projectRoot)?.thinking;
 						const picked = await pickChildThinking(ctx, current);
 						if (picked !== undefined) {
 							const err = app.patchProjectChildConfig(projectRoot, "thinking", picked);
+							if (err) say(ctx, `[delegate] ${err}`, "warning");
+						}
+					} else if (next === "child-tools-picker") {
+						const current = app.projectChildConfig(projectRoot)?.tools;
+						const picked = await pickChildTools(ctx, current);
+						if (picked !== undefined) {
+							const err = app.patchProjectChildConfig(projectRoot, "tools", picked === "" ? "" : picked.join(", "));
+							if (err) say(ctx, `[delegate] ${err}`, "warning");
+						}
+					} else if (next === "child-context-picker" || next === "child-trust-picker") {
+						const isContext = next === "child-context-picker";
+						const childNow = app.projectChildConfig(projectRoot);
+						const picked = await pickChildChoice(ctx, isContext ? CONTEXT_SPEC : TRUST_SPEC, isContext ? childNow?.context : childNow?.trustProject);
+						if (picked !== undefined) {
+							const err = app.patchProjectChildConfig(projectRoot, isContext ? "context" : "trustProject", picked);
 							if (err) say(ctx, `[delegate] ${err}`, "warning");
 						}
 					}

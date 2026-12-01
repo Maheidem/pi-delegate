@@ -333,14 +333,30 @@ Resolution order — **per-invocation > project > parent**:
   templates and themes are kept);
 - `trustProject` overrides the parent session's approval state for the child.
 
-**Setting it from the TUI** (v0.12.0): `/delegate` → *Configure advanced…* → the
-**Child — project scope** section edits this file directly. *Child model* opens a
-searchable picker of the **available models** (the same credential-checked list
-pi's `/model` shows, plus `(inherited)` to clear the pin and *Type a model…* for a
-custom `provider/id`); *Child thinking* opens pi's thinking-level selector (with
-`(inherited)`). Tools, context and trust are text rows (comma-separated list,
-`standard | minimal`, `true | false`; blank clears). The dashboard's
+**Setting it from the TUI**: `/delegate` → *Configure advanced…* → the
+**Child — project scope** section edits this file directly. **Nothing here is typed —
+every row is a picker:**
+
+- *Child model* — searchable picker of the **available models** (the same
+  credential-checked list pi's `/model` shows), with `(inherited)` to clear the pin and
+  *Type a model…* for a custom `provider/id`.
+- *Child thinking* — pi's own thinking-level selector, with `(inherited)`.
+- *Child tools* — a **tree**: first the groups (`built-in` · `mcp (all servers)` · one per
+  MCP server, read from the `mcp__<server>__<tool>` names), then the tools of the group you
+  open with `→ enter`. `space` marks a row — a group means **all** its tools; `✓` is fully on,
+  `◐` is partial and propagates up (uncheck one tool of a server and its group and
+  `mcp (all)` turn ◐). `enter` on a tool confirms; the first row, `(role ceiling)`, clears the
+  pin (the child gets the role's tools). Typing searches tools across the whole tree.
+- *Child context* — `standard` (default) · `minimal`.
+- *Child project trust* — `(parent)` (default) · `approved` · `declined`.
+
+In the single-choice pickers the first row is the default and **clears the pin** — going back
+to the default is a visible choice, never "blank the text". The dashboard's
 **Child (project pins)** section shows the pins read-only.
+
+> MCP servers must use `"exposure": "direct"` in `mcp.json` for their tools to be
+> registered **by name** (pi's default is `codemode`, which keeps them out of any
+> `child.tools` allowlist).
 
 The `child` block is **project-only**: the user config never carries it
 (an attempt to put it there is diagnosed as an unknown, ignored key). A

@@ -61,6 +61,10 @@ test("dashboard: project pins show on the Child section", () => {
 	const deps = fakeDeps({ projectChildConfig: () => ({ model: "zai/glm-5.2", thinking: "high", tools: ["read"], context: "minimal", trustProject: false }) });
 	const child = dashboardSnapshot(deps, "/p").sections.find((s) => s.title === "Child (project pins)")!;
 	assert.deepEqual(child.rows.map((r) => r.value), ["zai/glm-5.2", "high", "read", "minimal", "declined"]);
+	// long MCP allowlists use the short "+n" cell — the full list overflowed the panel frame (found in the live capture)
+	const many = ["mcp__browser_pessoal__click", "mcp__browser_pessoal__dialog", "mcp__browser_pessoal__drag", "mcp__browser_pessoal__eval_js", "mcp__browser_pessoal__fill"];
+	const d2 = fakeDeps({ projectChildConfig: () => ({ tools: many }) });
+	assert.equal(dashboardSnapshot(d2, "/p").sections.find((s) => s.title === "Child (project pins)")!.rows.find((r) => r.key === "child-tools")!.value, "mcp__browser_pessoal__click, mcp__browser_pessoal__dialog +3");
 });
 
 test("dashboard: configure-advanced is an action; 'c' is its shortcut; disabled rows follow run state", () => {

@@ -12,6 +12,7 @@ import type { PanelSnapshot, PanelSection, PanelRow } from "@maheidem/pi-panel-k
 import { shortModel, formatTokens, formatCost, stateGlyph, progressBar, projectValueCell } from "@maheidem/pi-panel-kit";
 import { formatDuration } from "./config.ts";
 import { renderFeedEvents } from "./transcript-feed.ts";
+import { toolsSummary } from "./tools-tree.ts";
 import type { BackgroundLiveView } from "./background.ts";
 import type { RunStreamUpdate } from "./types.ts";
 import type { FeedEvent } from "./transcript-feed.ts";
@@ -134,7 +135,8 @@ export function dashboardSnapshot(deps: DashboardDeps, projectRoot?: string): Pa
 		rows: [
 			{ key: "child-model", label: "Model", value: child?.model ?? "(inherited)", kind: "info" },
 			{ key: "child-thinking", label: "Thinking", value: child?.thinking ?? "(inherited)", kind: "info" },
-			{ key: "child-tools", label: "Tools", value: child?.tools ? (child.tools.length ? child.tools.join(", ") : "(none — handoff only)") : "(role ceiling)", kind: "info" },
+			// same short cell as the Advanced row: long MCP names overflow the panel frame if listed in full
+			{ key: "child-tools", label: "Tools", value: toolsSummary(child?.tools), kind: "info" },
 			{ key: "child-context", label: "Context", value: child?.context ?? "standard", kind: "info" },
 			{ key: "child-trust", label: "Trust", value: child?.trustProject === undefined ? "(parent)" : child.trustProject ? "approved" : "declined", kind: "info" },
 		],
