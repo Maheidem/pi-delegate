@@ -17,6 +17,8 @@
 import { SettingsPanel } from "@maheidem/pi-panel-kit";
 import { ModelPickerComponent, modelPickerOptions, INHERIT_VALUE, TYPE_VALUE } from "../extensions/ui/model-picker.ts";
 import { dashboardSnapshot } from "../extensions/dashboard-snapshot.ts";
+import { TalkView } from "./talk-view.ts";
+function live_run_id_for(sess) { return sess.liveRun && !sess.liveRun.cancelled ? sess.liveRun.runId : null; }
 import { formatDuration } from "../extensions/config.ts";
 import { MODELS, PARENT_TOOLS, dashboardDeps } from "./fake-app.mjs";
 
@@ -58,7 +60,26 @@ export class Session {
 	// ---- real components ---------------------------------------------------
 	rebuild() {
 		if (this.screen === "dashboard") {
-			const deps = dashboardDeps(this.app);
+			// the agreed entry: a running child is a row in the dashboard's Live section.
+			// Read liveRow AT RENDER TIME (the server refreshes elapsedMs every frame).
+			if (!this.deps) {
+				this.deps = dashboardDeps(this.app);
+				this.deps.backgroundLiveViews = () => (this.liveRow ? [this.liveRow] : []);
+				const baseStatus = this.deps.app.getStatus.bind(this.deps.app);
+				// the real dashboard shows "Active <model> …" from activeRun + the live stream; mirror that
+				this.deps.app.getStatus = (tools, root) => {
+					const st = baseStatus(tools, root);
+					const run = this.liveRun;
+					if (!run || run.cancelled) return st;
+					return { ...st, activeRun: { runId: run.runId, role: run.role, startedAt: new Date(run.startedAt).toISOString() } };
+				};
+				this.deps.app.getActiveRunStream = () => {
+					const run = this.liveRun;
+					if (!run || run.cancelled) return null;
+					return { update: { role: run.role, phase: "tool:grep", elapsedMs: Date.now() - run.startedAt, model: run.model, openTools: ["grep"] }, events: [], queue: 0, hardMs: 7_200_000 };
+				};
+			}
+			const deps = this.deps;
 			this.panel = new SettingsPanel({
 				theme: this.theme,
 				keybindings: this.kb,
@@ -66,7 +87,11 @@ export class Session {
 				apply: (_key, _raw) => null,
 				activate: (key) => ({ kind: "close", action: key }),
 				requestRender: () => {},
-				done: (r) => this.onPanelDone(r),
+				done: (r) => {
+					// the door: Enter on the live child's row
+					if (live_run_id_for(this) && String(r?.action ?? "").startsWith("bg-send-")) { this.pendingTalk = true; return; } // Enter → talk
+					this.onPanelDone(r);
+				},
 			});
 		} else if (this.screen === "advanced") {
 			const child = this.app.projectChildConfig("/project");
@@ -115,6 +140,36 @@ export class Session {
 				done: (r) => this.onPanelDone(r),
 			});
 		}
+	}
+
+	/** The running child (set by the server): { runId, role, model, elapsedSec, feed, turns… } */
+	setLive(run) {
+		this.liveRun = run;
+		this.liveRow = run ? { runId: run.runId, role: run.role, description: `${run.model ?? ""} · research task`, phase: "tool:grep", elapsedMs: (run.elapsedSec ?? 0) * 1000, openTools: ["grep"], model: run.model } : undefined;
+		// the dashboard may already be open when a child starts → re-render so the Live row shows
+		if (this.screen === "dashboard") this.rebuild();
+	}
+
+	/** Build the TalkView for the running child, on this session's theme/keybindings. */
+	makeTalk() {
+		const run = this.liveRun;
+		return new TalkView({
+			theme: this.theme,
+			keybindings: this.kb,
+			state: () => run,
+			onSend: (text) => {
+				run.turns.push({ who: "you", text, afterFeedIndex: run.feed.length });
+				run.flash = "sent · queued before the child's next turn";
+				run.draft = "";
+				setTimeout(() => {
+					if (run.cancelled) return;
+					run.turns.push({ who: "child", text: "(prototype) got it — a real child would answer here; this reply is canned, there is no model.", afterFeedIndex: run.feed.length });
+					run.flash = undefined;
+				}, 700);
+			},
+			onClose: () => { this.talk = null; },
+			onCancelArmed: () => { run.cancelled = true; run.flash = "cancel requested (SIGTERM, then SIGKILL after the grace)"; },
+		});
 	}
 
 	// ---- the path logic (mirrors index.ts) --------------------------------

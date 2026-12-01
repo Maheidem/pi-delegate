@@ -11,6 +11,10 @@
 	<div class="status">
 		<span id="screen" class="pill">—</span>
 		<span id="clipped" class="pill warn hidden">clipped →</span>
+		<button id="start-run" title="Launch a running child (fake, seeded with a real feed)">▶ start a child</button>
+		<span class="shape-switch" title="Only while inside a child">
+			<button data-shape="full" class="on">full</button><button data-shape="compact">compact</button>
+		</span>
 		<button id="reset" title="Start the walk over">↺ restart</button>
 	</div>
 </header>
@@ -55,6 +59,7 @@
 				<li><strong>10 ↓</strong> from the top of Advanced to Child model (12 knob rows, 2 unselectable).</li>
 				<li><strong>Dead end:</strong> a picker search with no match — Enter and ↓ do nothing, no hint how to leave. <span class="pill warn">product</span></li>
 				<li><strong>No direct path</strong> from the dashboard's Child section to the pickers — read-only info rows. <span class="pill sketch">sketch?</span></li>
+				<li><strong>Talk to a running child</strong>: dashboard → <em>Background runs</em> lists it → <code>Enter</code> on <em>Send to…</em> opens the conversation. Compare <strong>full</strong> vs <strong>compact</strong> (top bar). The reply is canned — no model in the prototype.</li>
 				<li><strong>No more free text anywhere in Child</strong>: model, thinking, tools, context and trust are all pickers. Closed vocabularies are chosen, never typed.</li>
 				<li><strong>Child tools picker is a tree</strong>: groups first (built-in · mcp all · per server), drill down with <code>→ enter</code>, mark a group with <code>space</code> to take all its tools.</li>
 			</ul>

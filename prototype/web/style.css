@@ -61,3 +61,10 @@ main { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) 360px; min-
 .findings li { margin-bottom: 8px; }
 .sketchbox label { display: block; margin: 6px 0; }
 .sketchbox textarea { width: 100%; background: var(--bg); color: var(--text); border: 1px solid var(--sketch); border-radius: 4px; font: 12px var(--mono); padding: 6px; }
+
+.shape-switch { display: inline-flex; gap: 0; }
+.shape-switch button { border-radius: 0; border-right-width: 0; font-size: 12px; padding: 2px 8px; }
+.shape-switch button:last-child { border-right-width: 1px; border-radius: 0 4px 4px 0; }
+.shape-switch button:first-child { border-radius: 4px 0 0 4px; }
+.shape-switch button.on { background: var(--accent); color: #1e1e1e; border-color: var(--accent); }
+#start-run { border-color: var(--border); }

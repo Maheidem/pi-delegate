@@ -28,6 +28,27 @@ export const MODELS = [
 	{ provider: "zai", id: "glm-5.3", name: "GLM-5.3" },
 ];
 
+/**
+ * A child that is "running" in the prototype — seeded with REAL activity lines
+ * from this morning's research run (seed-feed.json), so the talk screen shows
+ * what a child actually looks like while it works. Replies are canned but
+ * honest about being canned: the prototype has no model.
+ */
+export function createFakeLiveRun() {
+	const feed = JSON.parse((globalThis).__seedFeed ?? "[]");
+	return {
+		runId: "del_20261201T124902Z_675f5038",
+		role: "research",
+		model: "zai/glm-5-turbo",
+		startedAt: Date.now(),
+		feed: [...feed],
+		turns: [], // { who, text, afterFeedIndex }
+		draft: "",
+		flash: undefined,
+		cancelled: false,
+	};
+}
+
 export function createFakeApp() {
 	// ---- project child config (what the pickers write) ---------------------
 	const project = { child: {} };

@@ -18,6 +18,8 @@ const SCREEN_LABEL = {
 	"thinking-picker": "P · thinking picker",
 	"tools-picker": "T · tools picker (multi)",
 	"choice-picker": "P · context / trust picker",
+	"talk": "T · talking to a running child (full)",
+	"talk-compact": "T · talking to a running child (compact)",
 };
 
 let busy = false;
@@ -64,19 +66,19 @@ function paint(frame) {
 	flashEl.textContent = frame.flash ? `▸ ${frame.flash}` : "";
 	flashEl.classList.toggle("hidden", !frame.flash);
 
-	pathEl.innerHTML = "";
+	pathEl.replaceChildren();
 	for (const h of frame.history) {
 		const li = document.createElement("li");
-		const k = h.key.length === 1 ? JSON.stringify(h.key) : h.key;
-		li.innerHTML = `<span class="scr">${h.screen}</span> ${escapeHtml(k)}`;
+		const scr = document.createElement("span");
+		scr.className = "scr";
+		scr.textContent = String(h.screen);
+		li.appendChild(scr);
+		li.appendChild(document.createTextNode(` ${h.key.length === 1 ? JSON.stringify(h.key) : String(h.key)}`));
 		pathEl.appendChild(li);
 	}
 	pinsEl.textContent = JSON.stringify(frame.project, null, 2);
 }
 
-function escapeHtml(s) {
-	return String(s).replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
-}
 
 async function send(key) {
 	if (busy) return;
@@ -105,6 +107,13 @@ term.addEventListener("keydown", (e) => {
 });
 term.addEventListener("click", () => term.focus());
 
+// prototype-only controls: launch a fake running child / switch the talk shape
+document.getElementById("start-run")?.addEventListener("click", async () => { const r = await fetch("/start", { method: "POST" }); paint(await r.json()); term.focus(); });
+for (const b of document.querySelectorAll("[data-shape]")) b.addEventListener("click", async () => {
+	const r = await fetch(`/shape?v=${b.dataset.shape}`, { method: "POST" }); paint(await r.json());
+	for (const x of document.querySelectorAll("[data-shape]")) x.classList.toggle("on", x === b);
+	term.focus();
+});
 document.getElementById("reset").addEventListener("click", async () => {
 	const r = await fetch("/reset", { method: "POST" });
 	paint(await r.json());
@@ -153,11 +162,18 @@ const MAP = [
 	"  P model (no match) ── shows 'esc cancel · backspace to edit'         ✗ today: silent dead end",
 	"  T tools ── a third level inside a server (e.g. reddit: read · moderate)?   ? only if a server has 10+ tools",
 ];
-document.getElementById("map").innerHTML = MAP.map((l) => {
-	const esc = l.replace(/&/g, "&amp;").replace(/</g, "&lt;");
-	if (l.startsWith("REAL")) return `<span class="real">${esc}</span>`;
-	if (l.startsWith("SKETCH")) return `<span class="sketch">${esc}</span>`;
-	return esc;
-}).join("\n");
+{
+	const mapEl = document.getElementById("map");
+	const frag = document.createDocumentFragment();
+	MAP.forEach((line, i) => {
+		const span = document.createElement("span");
+		if (line.startsWith("REAL")) span.className = "real";
+		else if (line.startsWith("SKETCH")) span.className = "sketch";
+		span.textContent = line;
+		frag.appendChild(span);
+		if (i < MAP.length - 1) frag.appendChild(document.createTextNode("\n"));
+	});
+	mapEl.replaceChildren(frag);
+}
 term.focus();
 fetch("/frame").then((r) => r.json()).then(paint);

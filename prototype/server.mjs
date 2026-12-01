@@ -26,7 +26,8 @@ const PI_DIST = process.env.PI_DIST ?? fileURLToPath(new URL(".", import.meta.re
 const { getThemeByName } = await import(path.join(PI_DIST, "modes/interactive/theme/theme.js"));
 const theme = getThemeByName(process.env.PROTOTYPE_THEME ?? "dark");
 
-const { createFakeApp } = await import("./fake-app.mjs");
+(globalThis).__seedFeed = fs.readFileSync(path.join(HERE, "seed-feed.json"), "utf8");
+const { createFakeApp, createFakeLiveRun } = await import("./fake-app.mjs");
 const { Session, COLS, ROWS } = await import("./session.mjs");
 const { toGrid } = await import("./grid.ts");
 
@@ -34,6 +35,15 @@ function newSession() {
 	return new Session({ theme, app: createFakeApp().app });
 }
 let session = newSession();
+let live = null;          // the running child (prototype: one at a time)
+let talk = null;          // TalkView when the user is "inside" a child
+let talkShape = "full";   // "full" | "compact" — the owner compares both
+function startLive() {
+	live = createFakeLiveRun();
+	live.startedAt = Date.now();
+	session.setLive(live);
+	talk = null; // the dashboard lists the child; Enter on its row opens the talk
+}
 
 // Named keys the browser can send (what a keyboard produces in a terminal)
 const NAMED = {
@@ -42,10 +52,23 @@ const NAMED = {
 };
 
 function frame() {
+	if (session.talk && live) {
+		talk = session.talk;
+		live.elapsedSec = Math.round((Date.now() - live.startedAt) / 1000);
+		const g = talkShape === "full"
+			? toGrid(talk.renderFull(COLS, ROWS), COLS, ROWS)
+			: toGrid(talk.renderCompact(COLS, session.lines().filter((l) => l.trim()).slice(0, 10)), COLS, ROWS);
+		return { screen: talkShape === "full" ? "talk" : "talk-compact", flash: live.flash, clipped: g.clipped, cols: g.cols, rows: g.rows, lines: g.lines, history: session.history.slice(-12), project: session.app.projectChildConfig("/project") ?? {}, live: { runId: live.runId, role: live.role, model: live.model, turns: live.turns.length } };
+	}
+	if (live && !live.cancelled && session.screen === "dashboard") {
+		live.elapsedSec = Math.round((Date.now() - live.startedAt) / 1000);
+		session.liveRow.elapsedMs = live.elapsedSec * 1000;
+	}
 	const lines = session.lines();
 	const grid = toGrid(lines, COLS, ROWS);
 	return {
 		screen: session.screen,
+		live: live && !live.cancelled ? { runId: live.runId, role: live.role, model: live.model, turns: live.turns.length, open: !!talk } : null,
 		flash: session.flash,
 		clipped: grid.clipped,
 		cols: grid.cols,
@@ -71,7 +94,20 @@ const server = http.createServer((req, res) => {
 			try {
 				const { key } = JSON.parse(body || "{}");
 				const data = NAMED[key] ?? (typeof key === "string" && key.length === 1 ? key : null);
-				if (data !== null) session.key(data, key);
+				if (data !== null) {
+					if (session.talk && live) {
+						talk = session.talk;
+						// the input row owns printable keys (the draft); TalkView handles enter/esc/x
+						if (/^[\x20-\x7e]$/.test(data) && !(data === "x" && !live.draft)) live.draft += data;
+						else if (data === "\x7f") live.draft = live.draft.slice(0, -1);
+						else talk.handleInput(data);
+					} else {
+						const wasDashboard = session.screen === "dashboard";
+						session.key(data, key);
+						// the door: Enter on the running child's row (the panel closes with that action)
+						if (wasDashboard && session.pendingTalk) { session.pendingTalk = false; session.talk = session.makeTalk(); talk = session.talk; }
+					}
+				}
 				res.writeHead(200, { "content-type": "application/json" });
 				res.end(JSON.stringify(frame()));
 			} catch (error) {
@@ -81,8 +117,19 @@ const server = http.createServer((req, res) => {
 		});
 		return;
 	}
+	if (req.method === "POST" && url.pathname === "/start") {
+		if (!live || live.cancelled) { startLive(); talk = null; } // child running; the dashboard lists it
+		res.writeHead(200, { "content-type": "application/json" });
+		return res.end(JSON.stringify(frame()));
+	}
+	if (req.method === "POST" && url.pathname === "/shape") {
+		talkShape = url.searchParams.get("v") === "compact" ? "compact" : "full";
+		res.writeHead(200, { "content-type": "application/json" });
+		return res.end(JSON.stringify(frame()));
+	}
 	if (req.method === "POST" && url.pathname === "/reset") {
 		session = newSession();
+		live = null; talk = null; session.talk = null;
 		res.writeHead(200, { "content-type": "application/json" });
 		return res.end(JSON.stringify(frame()));
 	}
