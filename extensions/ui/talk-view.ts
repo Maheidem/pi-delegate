@@ -96,13 +96,13 @@ export function spliceTurns(feedLines: readonly string[], turns: readonly (TalkT
 	const isTurn = (t: TalkTurn | SteerRecord): t is TalkTurn => "afterFeedIndex" in t;
 	const labelOf = (t: TalkTurn | SteerRecord) => `▸ ${t.source === "model" ? "model" : "you"}: ${isTurn(t) ? t.text : t.message}`;
 	const out: string[] = [];
-	if (isTurn(turns[0]!)) {
+	if (turns.length > 0 && isTurn(turns[0] as (TalkTurn | SteerRecord))) {
 		const turnsOnly = turns.filter(isTurn);
 		const sorted = [...turnsOnly].sort((a, b) => a.afterFeedIndex - b.afterFeedIndex);
 		let ti = 0;
 		for (let i = 0; i <= feedLines.length; i++) {
-			while (ti < sorted.length && sorted[ti]!.afterFeedIndex === i) out.push(labelOf(sorted[ti++]!));
-			if (i < feedLines.length) out.push(feedLines[i]!);
+			while (ti < sorted.length && (sorted[ti] as TalkTurn).afterFeedIndex === i) out.push(labelOf(sorted[ti++] as TalkTurn));
+			if (i < feedLines.length) out.push(feedLines[i] ?? "");
 		}
 		return out;
 	}
@@ -122,9 +122,9 @@ export function spliceTurns(feedLines: readonly string[], turns: readonly (TalkT
 	if (startMs <= 0) return [...feedLines, ...recs.map(labelOf)];
 	let ti = 0;
 	for (let i = 0; i <= feedLines.length; i++) {
-		const lineMs = i < feedLines.length ? stampOf(feedLines[i]!) : Number.POSITIVE_INFINITY;
-		while (ti < recs.length && Date.parse(recs[ti]!.at) <= lineMs) out.push(labelOf(recs[ti++]!));
-		if (i < feedLines.length) out.push(feedLines[i]!);
+		const lineMs = i < feedLines.length ? stampOf(feedLines[i] ?? "") : Number.POSITIVE_INFINITY;
+		while (ti < recs.length && Date.parse((recs[ti] as SteerRecord).at) <= lineMs) out.push(labelOf(recs[ti++] as SteerRecord));
+		if (i < feedLines.length) out.push(feedLines[i] ?? "");
 	}
 	return out;
 }

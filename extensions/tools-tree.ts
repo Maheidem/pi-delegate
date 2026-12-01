@@ -36,9 +36,9 @@ export function buildToolsTree(all: readonly string[]): ToolsTree {
 	for (const name of all) {
 		const m = MCP_NAME.exec(name);
 		if (m) {
-			const list = servers.get(m[1]!);
+			const list = servers.get(m[1] ?? ""); // m[1] is the server name (the regex has that group)
 			if (list) list.push(name);
-			else servers.set(m[1]!, [name]);
+			else servers.set(m[1] ?? "", [name]);
 		} else {
 			builtin.push(name);
 		}

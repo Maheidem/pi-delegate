@@ -471,7 +471,7 @@ export function resolveRunTimeouts(
 	timeoutMs?: number,
 ): { hardMs: number; inactivityMs: number; stuckToolMs: number; hardSource: "per-run" | "config" } {
 	const perRun = timeoutMs !== undefined;
-	const hardMs = perRun ? clampTimeoutMs(timeoutMs!) : baseCfg.hardTimeoutMs;
+	const hardMs = perRun ? clampTimeoutMs(timeoutMs ?? 0) : baseCfg.hardTimeoutMs; // perRun implies a timeout (see the comment above)
 	const inactivityMs = Math.min(
 		baseCfg.inactivityTimeoutMs,
 		Math.max(1_000, Math.floor(hardMs / 2)),

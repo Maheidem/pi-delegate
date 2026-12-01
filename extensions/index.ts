@@ -189,7 +189,16 @@ function registerChildHandoffTool(pi: ExtensionAPI): void {
 					isError: true,
 				};
 			}
-			const value = validation.value!;
+			// The schema validated the submission: a value is present. The guard is written (not
+			// asserted) — if it ever were absent, the rejection above is the honest answer.
+			const value = validation.value;
+			if (!value) {
+				return {
+					content: [{ type: "text" as const, text: "handoff rejected: invalid submission." }],
+					details: { rejected: true, errors: validation.errors },
+					isError: true,
+				};
+			}
 			return {
 				content: [
 					{
@@ -1443,7 +1452,7 @@ export default function delegateExtension(pi: ExtensionAPI) {
 					let target: string | undefined;
 					if (wanted) target = wanted;
 					else if (fgId && bgLive.length === 0) target = undefined; // foreground: the panel owns it
-					else if (!fgId && bgLive.length === 1) target = bgLive[0]!.runId;
+					else if (!fgId && bgLive.length === 1) target = bgLive[0]?.runId ?? ""; // length === 1 above
 					else if (!fgId && bgLive.length === 0) {
 						say(ctx, "[delegate] no running child to talk to.", "warning");
 						return;
@@ -1690,7 +1699,7 @@ export default function delegateExtension(pi: ExtensionAPI) {
 						}),
 						apply: (key: string, raw: string): string | null => {
 							const m = /^cfg:user:([A-Za-z0-9]+)$/.exec(key);
-							if (m) return app.patchConfig(m[1]!, raw);
+							if (m) return app.patchConfig(m[1] ?? "", raw); // the regex has a capture group
 							return `Unknown setting '${key}'.`;
 						},
 						activate: (key): PanelActionResult => {

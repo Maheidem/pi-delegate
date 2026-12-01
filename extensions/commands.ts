@@ -79,11 +79,16 @@ export interface ParseOptions {
 	recentRunIds?: string[];
 }
 
+/** The first token of a non-empty string. `trimmed` is checked non-empty by every caller, so the fallback is unreachable — it exists so the precondition is written, not asserted. */
+function firstToken(value: string): string {
+	return value.split(/\s+/)[0] ?? "";
+}
+
 export function parseDelegateCommand(input: string, _options: ParseOptions = {}): DelegateIntent {
 	const trimmed = (input ?? "").trim();
 	if (!trimmed) return { kind: "dashboard" };
 
-	const first = trimmed.split(/\s+/)[0]!;
+	const first = firstToken(trimmed);
 	if (!RESERVED_FIRST_TOKENS.has(first)) {
 		// General-role shorthand. `research` is reserved, so a general task
 		// that starts with that word must use `run general ...`.
@@ -146,7 +151,7 @@ export function parseDelegateCommand(input: string, _options: ParseOptions = {})
 			const { task, timeoutMs, execution } = extractFlags(rest);
 			if (!task) return invalid("bg");
 			const parts = task.split(/\s+/);
-			const roleToken = parts[0]!;
+			const roleToken = firstToken(task);
 			if (roleToken === "general" || roleToken === "research") {
 				const body = parts.slice(1).join(" ").trim();
 				if (!body) return invalid("bg");
@@ -162,7 +167,7 @@ export function parseDelegateCommand(input: string, _options: ParseOptions = {})
 			const { task, timeoutMs, execution } = extractFlags(rest);
 			if (!task) return invalid("fg");
 			const parts = task.split(/\s+/);
-			const roleToken = parts[0]!;
+			const roleToken = firstToken(task);
 			if (roleToken === "general" || roleToken === "research") {
 				const body = parts.slice(1).join(" ").trim();
 				if (!body) return invalid("fg");
@@ -175,7 +180,7 @@ export function parseDelegateCommand(input: string, _options: ParseOptions = {})
 			if (!rest) return invalid("run");
 			const { task, timeoutMs, execution } = extractFlags(rest);
 			const parts = task.split(/\s+/);
-			const roleToken = parts[0]!;
+			const roleToken = firstToken(task);
 			if (roleToken === "general" || roleToken === "research") {
 				const body = parts.slice(1).join(" ").trim();
 			if (!body) return invalid("run");
@@ -262,7 +267,7 @@ export function extractFlags(input: string): { task: string; timeoutMs?: number;
 	let bg = 0;
 	let fg = 0;
 	for (let i = 0; i < tokens.length; i++) {
-		const t = tokens[i]!;
+		const t = tokens[i] ?? ""; // in range: i < tokens.length in the for-header
 		if (t === "--timeout") {
 			const value = tokens[i + 1];
 			if (!value) return { task: "", error: "--timeout needs a value (e.g. --timeout 30m)" };
