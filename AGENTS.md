@@ -15,6 +15,18 @@ It follows the pi extension standard of the `pi-extension-builder` skill.
 - Visual evidence is mandatory. Any change that adds or alters a TUI/UI option must be
   backed by a screen capture of a terminal running the extension within pi — one capture
   per new option — before it is accepted. `npm test` or green output is not evidence.
+  - Capture into `.planning/evidence/capture/shots/` (gitignored) while working: the `.ans`
+    beside each PNG, and a `README.md` manifest one level up (what changed, how it was
+    captured, what each shot proves, bugs found, caveats). Copy the `.ans` files too — they
+    are the text layer the release check runs on.
+  - Durable layer: the shots are attached to the version's **GitHub release** (step 6
+    below). The repo is public. Capture in a sandbox (temp `PI_DELEGATE_AGENT_DIR`, temp
+    project), never the live config. The repo checkout path and the pi install path are
+    expected in shots and are fine; a credential or a private address is not.
+  - Before uploading, run the release check and treat an empty result set as a failure:
+    `ls shots/*.ans >/dev/null && ! grep -lE 'npm_[A-Za-z0-9]{20,}|sk-[A-Za-z0-9]{20,}|192\.168\.[0-9]+\.[0-9]+|10\.0\.0\.[0-9]+' shots/*.ans`
+    — it fails when the `.ans` files are missing or when a shot holds a token, an API key,
+    or a private IP. Do not upload on failure; recapture.
 
 ## Release steps
 
@@ -23,6 +35,10 @@ It follows the pi extension standard of the `pi-extension-builder` skill.
 3. Commit, then tag `vX.Y.Z`.
 4. After the owner explicitly says to release, commit, push, and run `npm publish` (including the OTP step — the owner provides or approves the OTP).
 5. After the publish succeeds, run `pi install npm:@maheidem/pi-delegate@<x.y.z>` and check the version of the store copy.
+6. Create the GitHub release with the visual evidence attached:
+   `gh release create vX.Y.Z --title "vX.Y.Z" --notes-file <changelog section> .planning/evidence/capture/shots/*.png`
+   (the repo is public — run the home-path / local-IP check from "Rules for a change" first).
+   Releases exist from v0.14.0 on; older tags are intentionally left without one.
 
 ## Domain facts
 
