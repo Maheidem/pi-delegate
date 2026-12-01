@@ -17,6 +17,12 @@ import type { BackgroundLiveView } from "./background.ts";
 import type { RunStreamUpdate } from "./types.ts";
 import type { FeedEvent } from "./transcript-feed.ts";
 
+/** The trust cell: no pin → "(parent)"; a pin → approved/declined. */
+function trustWord(trust: boolean | undefined): string {
+	if (trust === undefined) return "(parent)";
+	return trust ? "approved" : "declined";
+}
+
 /** What the dashboard reads. Mirrors the application surface it used to close over. */
 export interface DashboardDeps {
 	app: {
@@ -138,7 +144,7 @@ export function dashboardSnapshot(deps: DashboardDeps, projectRoot?: string): Pa
 			// same short cell as the Advanced row: long MCP names overflow the panel frame if listed in full
 			{ key: "child-tools", label: "Tools", value: toolsSummary(child?.tools), kind: "info" },
 			{ key: "child-context", label: "Context", value: child?.context ?? "standard", kind: "info" },
-			{ key: "child-trust", label: "Trust", value: child?.trustProject === undefined ? "(parent)" : child.trustProject ? "approved" : "declined", kind: "info" },
+			{ key: "child-trust", label: "Trust", value: trustWord(child?.trustProject), kind: "info" },
 		],
 	});
 

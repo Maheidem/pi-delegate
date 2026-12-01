@@ -808,7 +808,10 @@ export function backgroundResultDisplay(content: string, details: { runId?: stri
 	const body = parts.length > 2 ? parts.slice(2).join("\n\n") : content;
 	const state = (details.state ?? "?") as RunTerminalState;
 	const word = backgroundStateWord(state);
-	const glyph = state === "succeeded" ? "✓" : state === "cancelled" ? "⊘" : state.startsWith("timed_out") ? "⏱" : "⚠";
+	let glyph = "⚠"; // failed / crashed / anything else terminal
+	if (state === "succeeded") glyph = "✓";
+	else if (state === "cancelled") glyph = "⊘";
+	else if (state.startsWith("timed_out")) glyph = "⏱";
 	const runId = (details.runId ?? "?").slice(-12);
 	const desc = details.description ? ` · ${details.description}` : "";
 	const bodyLines = body.split("\n");

@@ -543,6 +543,9 @@ export function saveProjectConfig(projectRoot: string, fields: Partial<DelegateC
  * or a bare number (already ms). Returns undefined for empty input;
  * throws for malformed values (callers surface a stable error).
  */
+/** ms per duration unit — the single table `--timeout 30m` and friends resolve through. */
+const DURATION_UNIT_MS: Record<string, number> = { ms: 1, s: 1_000, m: 60_000, h: 3_600_000, d: 86_400_000 };
+
 export function parseDuration(input: string): number | undefined {
 	const text = (input ?? "").trim().toLowerCase();
 	if (!text) return undefined;
@@ -550,7 +553,7 @@ export function parseDuration(input: string): number | undefined {
 	if (m) {
 		const value = Number(m[1]);
 		const unit = m[2];
-		const factor = unit === "ms" ? 1 : unit === "s" ? 1_000 : unit === "m" ? 60_000 : unit === "h" ? 3_600_000 : 86_400_000;
+		const factor = DURATION_UNIT_MS[unit] ?? 86_400_000; // unreachable: the regex only admits the units above
 		return Math.round(value * factor);
 	}
 	if (/^\d+$/.test(text)) return Number(text);

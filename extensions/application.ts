@@ -938,7 +938,7 @@ export class DelegateApplicationImpl implements DelegateApplication {
 		const consistencyOk = !strict || activeToolsNow.length === 0 || (activeToolsNow.length === 1 && activeToolsNow[0] === "delegate");
 		checks.push({
 			name: "strict-consistency",
-			status: !strict ? "ok" : consistencyOk ? "ok" : "warning",
+			status: !strict || consistencyOk ? "ok" : "warning",
 			detail: strict ? "strict enforced; gate is authoritative" : "normal mode",
 		});
 

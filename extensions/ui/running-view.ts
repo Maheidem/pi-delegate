@@ -247,13 +247,11 @@ export class RunningView implements Component {
 			inputText = `» ${flash.message}`;
 			inputColor = "error";
 		} else {
-			const hint = this.cancelArmed
-				? "ESC/x again: CONFIRM cancel"
-				: this.draft.length
-					? "enter steer · esc discard"
-					: this.host.onTalk
-					? "enter steer · t talk · x arm cancel"
-					: "enter steer · x arm cancel";
+			let hint: string;
+			if (this.cancelArmed) hint = "ESC/x again: CONFIRM cancel";
+			else if (this.draft.length) hint = "enter steer · esc discard";
+			else if (this.host.onTalk) hint = "enter steer · t talk · x arm cancel";
+			else hint = "enter steer · x arm cancel";
 			inputText = this.draft.length ? `» ${this.draft}` : `» ${hint}`;
 			if (this.draft.length === 0) inputColor = this.cancelArmed ? "error" : "dim";
 		}
