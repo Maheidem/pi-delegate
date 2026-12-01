@@ -17,6 +17,7 @@ const SCREEN_LABEL = {
 	"model-picker": "P · model picker",
 	"thinking-picker": "P · thinking picker",
 	"tools-picker": "T · tools picker (multi)",
+	"choice-picker": "P · context / trust picker",
 };
 
 let busy = false;
@@ -138,6 +139,9 @@ const MAP = [
 	"  T tools     ── enter (on a tool) ─▶ A advanced, same row, flash 'Child tools: …'",
 	"  T tools     ── enter on ceiling ───▶ clears the pin → '(role ceiling)'",
 	"  T tools     ── type 'fire' ────────▶ searches TOOLS across the whole tree (groups hidden)",
+	"  A advanced  ── enter (Child context) ─▶ P context picker: standard (default) · minimal",
+	"  A advanced  ── enter (Child trust) ───▶ P trust picker: (parent) · approved · declined",
+	"  P context / trust ── enter ──────────▶ A advanced, same row, flash; the first entry clears the pin",
 	"  A advanced  ── enter (Child thinking) ─▶ P thinking picker",
 	"  P thinking  ── ↓ ×5 / enter ─────▶ A advanced, flash 'Child thinking: …'",
 	"  A advanced  ── esc ─────────────▶ D dashboard (Child section shows pins)",

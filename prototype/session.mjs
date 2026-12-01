@@ -89,8 +89,9 @@ export class Session {
 				{ key: "child-model-picker", label: "Child model", value: child?.model ?? "(inherited)", kind: "action" },
 				{ key: "child-thinking-picker", label: "Child thinking", value: child?.thinking ?? "(inherited)", kind: "action" },
 				{ key: "child-tools-picker", label: "Child tools", value: toolsSummary(child?.tools), kind: "action" },
-				{ key: "cfg:child:context", label: "Child context", value: child?.context ?? "standard", rawValue: child?.context ?? "", kind: "input", inputHint: "standard | minimal — blank clears" },
-				{ key: "cfg:child:trustProject", label: "Child project trust", value: child?.trustProject === undefined ? "(parent: approved)" : child.trustProject ? "approved" : "declined", rawValue: child?.trustProject === undefined ? "" : String(child.trustProject), kind: "input", inputHint: "true | false — blank clears" },
+				{ key: "child-context-picker", label: "Child context", value: child?.context ?? "standard", kind: "action" },
+				// (context: "standard" is the default; it is shown either way — with or without a pin)
+				{ key: "child-trust-picker", label: "Child project trust", value: trustSummary(child?.trustProject), kind: "action" },
 			];
 			this.panel = new SettingsPanel({
 				theme: this.theme,
@@ -102,17 +103,11 @@ export class Session {
 					sections: [{ title: "Knobs", rows }, { title: "Child — project scope (.pi/delegate/config.json)", rows: childRows }],
 				}),
 				apply: (key, raw) => {
-					const m = /^cfg:child:(context|trustProject)$/.exec(key);
-					if (m) {
-						const err = this.app.patchProjectChildConfig("/project", m[1], raw);
-						if (!err) this.flash = `${keyLabel(childRows, key)}: ${raw || "(cleared)"}`;
-						return err;
-					}
 					this.flash = "(user knobs are not editable in the prototype)";
 					return null;
 				},
 				activate: (key) => {
-					if (key === "child-model-picker" || key === "child-thinking-picker" || key === "child-tools-picker") return { kind: "close", action: key };
+					if (PICKER_ROWS.has(key)) return { kind: "close", action: key };
 					if (key === "exec-default-toggle" || key === "progress-toggle") return { kind: "none" };
 					return { kind: "close", action: "advanced-done" };
 				},
@@ -145,6 +140,13 @@ export class Session {
 				this.advancedCursor = "child-tools-picker";
 				this.screen = "tools-picker";
 				this.toolsPicker = new ToolsPicker(this.theme, PARENT_TOOLS, this.app.projectChildConfig("/project")?.tools, (tools) => this.pickTools(tools), () => this.backToAdvanced());
+			} else if (action === "child-context-picker" || action === "child-trust-picker") {
+				this.advancedCursor = action;
+				this.screen = "choice-picker";
+				const isCtx = action === "child-context-picker";
+				const spec = isCtx ? CONTEXT_CHOICE : TRUST_CHOICE;
+				const currentVal = isCtx ? this.app.projectChildConfig("/project")?.context : this.app.projectChildConfig("/project")?.trustProject;
+				this.choicePicker = new ChoicePicker(this.theme, spec, currentVal, (v) => this.pickChoice(spec, v), () => this.backToAdvanced());
 			} else if (action === "child-thinking-picker") {
 				this.advancedCursor = "child-thinking-picker";
 				this.screen = "thinking-picker";
@@ -165,6 +167,17 @@ export class Session {
 			return;
 		}
 		this.apply("Child model", "model", value === INHERIT_VALUE ? "" : value);
+	}
+
+	pickChoice(spec, value) {
+		// value === INHERIT_VALUE → clear the pin (the default applies again)
+		const inherit = value === INHERIT_VALUE;
+		const choice = inherit ? undefined : spec.choices.find((c) => c.value === value);
+		const err = this.app.patchProjectChildConfig("/project", spec.field, inherit ? "" : value);
+		const shown = inherit ? spec.inheritLabel : (choice?.label ?? value);
+		this.flash = err ? err : `${spec.label}: ${shown}`;
+		this.screen = "advanced";
+		this.rebuild();
 	}
 
 	pickTools(tools) {
@@ -197,6 +210,7 @@ export class Session {
 		if (this.screen === "model-picker") { this.modelPicker.handleInput(data); return; }
 		if (this.screen === "thinking-picker") { this.thinkingPicker.handleInput(data); return; }
 		if (this.screen === "tools-picker") { this.toolsPicker.handleInput(data); return; }
+		if (this.screen === "choice-picker") { this.choicePicker.handleInput(data); return; }
 		this.panel.handleInput(data);
 	}
 
@@ -205,7 +219,77 @@ export class Session {
 		if (this.screen === "model-picker") return this.modelPicker.render(COLS);
 		if (this.screen === "thinking-picker") return this.thinkingPicker.render(COLS);
 		if (this.screen === "tools-picker") return this.toolsPicker.render(COLS);
+		if (this.screen === "choice-picker") return this.choicePicker.render(COLS);
 		return this.panel.render(COLS);
+	}
+}
+
+const PICKER_ROWS = new Set(["child-model-picker", "child-thinking-picker", "child-tools-picker", "child-context-picker", "child-trust-picker"]);
+
+/** A closed vocabulary with one "back to the default" entry. */
+const CONTEXT_CHOICE = {
+	field: "context", label: "Child context",
+	// the default IS a named value here, so the inherit row carries its name
+	inheritLabel: "standard",
+	inheritDesc: "default · skills, prompt templates and themes — same as your session",
+	choices: [
+		{ value: "minimal", label: "minimal", desc: "none of them (--no-skills --no-prompt-templates --no-themes)" },
+	],
+};
+const TRUST_CHOICE = {
+	field: "trustProject", label: "Child project trust",
+	inheritLabel: "(parent)",
+	inheritDesc: "default · same decision as your session",
+	choices: [
+		{ value: "true", label: "approved", desc: "trust the project's local files even if you did not" },
+		{ value: "false", label: "declined", desc: "do not trust them even if you did" },
+	],
+};
+
+function trustSummary(t) {
+	if (t === undefined) return "(parent)";
+	return t ? "approved" : "declined";
+}
+
+/**
+ * Single-choice picker for a closed vocabulary (context, trust). Same grid and
+ * keys as the model picker. First entry = the inherited/default state, so
+ * "go back to the default" is a visible choice — never "blank the text".
+ */
+class ChoicePicker {
+	constructor(theme, spec, current, onSelect, onCancel) {
+		this.theme = theme;
+		this.spec = spec;
+		this.onSelect = onSelect;
+		this.onCancel = onCancel;
+		// the stored value of the inherit entry is INHERIT_VALUE; the current pin (if any) is preselected
+		this.index = current === undefined ? 0 : 1 + spec.choices.findIndex((c) => c.value === String(current));
+		if (this.index < 0 || this.index > spec.choices.length) this.index = 0;
+	}
+	rows() {
+		const inherit = { value: INHERIT_VALUE, label: this.spec.inheritLabel, desc: this.spec.inheritDesc ?? "default" };
+		return [inherit, ...this.spec.choices.map((c) => ({ value: c.value, label: c.label ?? c.value, desc: c.desc }))];
+	}
+	handleInput(data) {
+		const kb = createKeybindings();
+		const n = this.rows().length;
+		if (kb.matches(data, "tui.select.cancel")) return this.onCancel();
+		if (kb.matches(data, "tui.select.up")) this.index = (this.index - 1 + n) % n;
+		else if (kb.matches(data, "tui.select.down")) this.index = (this.index + 1) % n;
+		else if (kb.matches(data, "tui.select.confirm")) return this.onSelect(this.rows()[this.index].value);
+	}
+	render(width) {
+		const t = this.theme;
+		const rows = this.rows();
+		const w = Math.min(34, Math.max(...rows.map((r) => r.label.length), 10));
+		const out = [t.fg("accent", this.spec.label), t.fg("muted", "↑/↓ move · enter select · esc cancel"), ""];
+		rows.forEach((r, i) => {
+			const cur = i === this.index;
+			const mark = cur ? "✓ " : "  ";
+			const line = `${mark}${r.label.padEnd(w)}  ${t.fg("muted", r.desc)}`;
+			out.push(cur ? t.fg("accent", line) : line);
+		});
+		return out;
 	}
 }
 
