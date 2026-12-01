@@ -607,7 +607,6 @@ export function applyProjectOverlay(
 	}
 	if (!raw || typeof raw !== "object" || Array.isArray(raw)) return result;
 	const record = raw as Record<string, unknown>;
-	const known = new Set<string>(Object.keys(DEFAULT_DELEGATE_CONFIG));
 	const overrides: string[] = [];
 	const setKeys: string[] = [];
 	const childDiagnostics: string[] = [];

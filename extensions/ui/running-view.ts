@@ -208,7 +208,6 @@ export class RunningView implements Component {
 			const body = color && theme?.fg ? theme.fg(color, truncateToWidth(text, inner)) : truncateToWidth(text, inner);
 			return `│ ${body} │`;
 		};
-		const fg = (kind: ThemeColor, text: string) => (theme?.fg ? theme.fg(kind, text) : text);
 
 		// Fixed scaffold rows — always exactly PANEL_ROWS - 2 inner rows.
 		const head = [

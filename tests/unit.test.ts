@@ -505,6 +505,12 @@ test("store: P1 detectors (isPidAlive / pidCommandLine / commandLineIsPi)", () =
 	assert.ok(deadPid > 0);
 	assert.equal(isPidAlive(deadPid), false, "exited pid must be dead");
 	assert.equal(isPidAlive(process.pid), true, "own pid must be alive");
+	// pidCommandLine was named in this test's title but never exercised (found by the
+	// unused-import check). The own process is deterministically alive and has a command line;
+	// a dead pid has none.
+	const ownCmdline = pidCommandLine(process.pid);
+	assert.ok(typeof ownCmdline === "string" && ownCmdline.length > 0, "a live pid has a command line");
+	assert.equal(pidCommandLine(deadPid), null, "a dead pid has no command line");
 	assert.ok(commandLineIsPi("pi --mode rpc --session /tmp/x.jsonl"));
 	assert.ok(commandLineIsPi("/opt/homebrew/bin/pi --mode rpc"));
 	assert.ok(commandLineIsPi("node /opt/homebrew/bin/pi --mode rpc"));
@@ -934,8 +940,6 @@ test("R22 config: project overlay carries defaultExecution", async () => {
 
 test("R22 app: defaultExecution() + patchDefaultExecution() persist through saveConfig", async () => {
 	const { DelegateApplicationImpl } = await import("../extensions/application.ts");
-	const fs = await import("node:fs");
-	const path = await import("node:path");
 	const dir = tempDir("delegate-exec-app-");
 	const app = new DelegateApplicationImpl({ agentDir: dir, config: { ...DEFAULT_DELEGATE_CONFIG } });
 	assert.equal(app.defaultExecution(), "background");

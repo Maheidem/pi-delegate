@@ -281,7 +281,6 @@ test("ask: assertSafeAskId rejects traversal and malformed ids", () => {
 });
 
 test("ask: writeAskAnswerFile refuses an unsafe id even when the dir exists", () => {
-	const dir = tempDir("ask-test-");
 	const outside = path.join(tempDir("ask-victim-"), "victim.json");
 	assert.throws(() => writeAskAnswerFile(path.dirname(outside), "../victim", { answeredBy: "model", answeredAt: "t", answer: "x" }), /unsafe toolCallId/);
 	assert.equal(fs.existsSync(outside), false);

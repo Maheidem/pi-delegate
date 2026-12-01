@@ -300,14 +300,6 @@ function safeTail(buf: Buffer, maxBytes: number): string {
 	return buf.subarray(start).toString("utf8");
 }
 
-function displaySafeArgValue(value: unknown, limit = 80): string {
-	try {
-		const text = typeof value === "string" ? value : JSON.stringify(value);
-		return (text ?? "").slice(0, limit);
-	} catch {
-		return "?";
-	}
-}
 
 interface AssistantFinal {
 	text: string;
@@ -451,7 +443,7 @@ export class DelegateRunner {
 
 	/** Spawn and drive the run to a terminal state. */
 	async run(): Promise<RunnerOutcome> {
-		const { metadata, paths, stdout, stderr } = this.opened;
+		const { stderr } = this.opened;
 		const role = this.req.role;
 
 		// Preflight: research role requires a Firecrawl-capable path.
@@ -1221,7 +1213,6 @@ export class DelegateRunner {
 		// A terminal run can never answer get_state — drop the pending ids.
 		this.pendingStateIds.clear();
 		const finishedAt = new Date().toISOString();
-		const durationMs = this.startedAtMs ? Date.now() - this.startedAtMs : 0;
 		// P3: timeout/cancel terminal states are reached without an explicit
 		// error (timers and user cancels funnel through finish() bare).
 		// Synthesize a specific payload so the tool text never degrades to
@@ -1334,9 +1325,9 @@ export class DelegateRunner {
 			partialHandoff: state !== "succeeded" ? extra?.partialHandoff : undefined,
 			outputBytes: Buffer.byteLength(extra?.handoff ?? "", "utf8"),
 			outputTruncated: extra?.truncated ?? false,
+			durationMs: this.startedAtMs ? Date.now() - this.startedAtMs : 0,
 			startedAt: this.startedAt,
 			finishedAt,
-			durationMs: this.startedAtMs ? Date.now() - this.startedAtMs : 0,
 			exitCode: this.exitCode ?? undefined,
 			stopReason: extra?.stopReason,
 			usage: { ...(extra?.usage ?? this.usage), turns: this.turns },
@@ -1484,6 +1475,10 @@ export class DelegateRunner {
 		// completion to guarantee the child is killed (short-lived refs).
 		if (this.inactivityTimer) clearTimeout(this.inactivityTimer);
 		if (this.hardTimer) clearTimeout(this.hardTimer);
+		// The reap escalation timers were stored but never cleared: a late SIGTERM/SIGKILL
+		// could fire on a finished runner (found by the unused-field check, not by tests).
+		if (this.reapEscalateTimer) clearTimeout(this.reapEscalateTimer);
+		if (this.reapKillTimer) clearTimeout(this.reapKillTimer);
 		if (this.progressTimer) clearInterval(this.progressTimer);
 		this.progressTimer = null;
 		if (this.killGraceTimer) clearTimeout(this.killGraceTimer);

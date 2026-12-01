@@ -64,7 +64,7 @@ import {
 	pathsForAgentDir,
 	type OpenedRun,
 } from "./run-store.ts";
-import { DelegateRunner, resolvePiInvocation, type PiInvocationResolver } from "./runner.ts";
+import { DelegateRunner, resolvePiInvocation } from "./runner.ts";
 import { validateTask } from "./commands.ts";
 
 interface ActiveRunReservation {
@@ -878,7 +878,6 @@ export class DelegateApplicationImpl implements DelegateApplication {
 
 	doctor(): DoctorReport {
 		const checks: DoctorCheck[] = [];
-		const cfg = this.liveConfig;
 		const agentDir = this.ports.agentDir;
 
 		// 1. Pi invocation resolution.

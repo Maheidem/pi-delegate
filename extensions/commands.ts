@@ -79,7 +79,7 @@ export interface ParseOptions {
 	recentRunIds?: string[];
 }
 
-export function parseDelegateCommand(input: string, options: ParseOptions = {}): DelegateIntent {
+export function parseDelegateCommand(input: string, _options: ParseOptions = {}): DelegateIntent {
 	const trimmed = (input ?? "").trim();
 	if (!trimmed) return { kind: "dashboard" };
 

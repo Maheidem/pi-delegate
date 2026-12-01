@@ -10,8 +10,6 @@
 import test from "node:test";
 import { tempDir } from "./temp-dir.ts";
 import * as assert from "node:assert/strict";
-import * as path from "node:path";
-import * as fs from "node:fs";
 
 import { parseDelegateCommand, delegateCompletions, RESERVED_FIRST_TOKENS as RESERVED } from "../extensions/commands.ts";
 import { DelegateApplicationImpl } from "../extensions/application.ts";

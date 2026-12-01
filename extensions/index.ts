@@ -20,7 +20,7 @@ import {
 	type ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
 
-import { CONFIG_PATH, formatDuration, loadConfig, parseDuration, resolveChildConfig, saveConfig } from "./config.ts";
+import { CONFIG_PATH, formatDuration, loadConfig, parseDuration, resolveChildConfig } from "./config.ts";
 import { COMMAND_NAME } from "./metadata.ts";
 import * as fsSync from "node:fs";
 import { delegateVersion } from "./version.ts";
@@ -32,7 +32,7 @@ import { ChoicePickerComponent, DEFAULT_CHOICE, type ChoiceSpec } from "./ui/cho
 import { ThinkingSelectorComponent } from "@earendil-works/pi-coding-agent";
 import { CHILD_NOTE_TYPE, CHILD_QUESTION_TYPE, registerAskParentTool, resolveAskEnv } from "./ask.ts";
 import { parseDelegateCommand, delegateCompletions, type DelegateIntent } from "./commands.ts";
-import { DELEGATE_ROLES, isRoleName, resolveRole } from "./roles.ts";
+import { isRoleName } from "./roles.ts";
 import { STRICT_OVERLAY, STRICT_ACTIVE_TOOLS, syncStrictToolSet, resetBlockedCounters } from "./mode.ts";
 import { DelegateApplicationImpl } from "./application.ts";
 import { DELEGATE_MODE_CUSTOM_TYPE } from "./types.ts";
@@ -46,9 +46,9 @@ import type {
 	RunStreamUpdate,
 	SessionEntryLike,
 } from "./types.ts";
-import { SettingsPanel, type PanelSnapshot, type PanelActionResult, type PanelSection, type PanelRow } from "@maheidem/pi-panel-kit";
+import { SettingsPanel, type PanelSnapshot, type PanelActionResult, type PanelRow } from "@maheidem/pi-panel-kit";
 import { dashboardSnapshot as dashboardSnapshotModule } from "./dashboard-snapshot.ts";
-import { shortModel, formatTokens, formatCost, stateGlyph, progressBar, projectValueCell } from "@maheidem/pi-panel-kit";
+import { shortModel, formatTokens, formatCost } from "@maheidem/pi-panel-kit";
 import { renderToolCallCard, renderToolPlainCard, renderToolResultCard, type ToolCardLine } from "@maheidem/pi-panel-kit";
 import { RunningView, type RunningViewState } from "./ui/running-view.ts";
 import { TalkView, spliceTurns, steersToTurns, type TalkTurn } from "./ui/talk-view.ts";
@@ -69,7 +69,6 @@ import {
 	PROGRESS_TYPE,
 	progressDisplay,
 	validateBackgroundDescription,
-	type BackgroundDetailView,
 	type BackgroundLiveView,
 } from "./background.ts";
 
@@ -297,7 +296,6 @@ export default function delegateExtension(pi: ExtensionAPI) {
 			}
 		}
 	};
-	const lastLine = (text: string): string => text.split("\n").filter(Boolean).pop() ?? text;
 
 	const modelString = (ctx: ExtensionContext): string => {
 		const m = ctx.model as { provider?: string; id?: string } | undefined;
@@ -794,7 +792,7 @@ export default function delegateExtension(pi: ExtensionAPI) {
 			return renderToolCallCard(theme, { title: "delegate_status", subject: "background", qualifier: runId });
 		},
 		// eslint-disable-next-line @typescript-eslint/no-explicit-any
-		renderResult(result: any, theme: any) {
+		renderResult(result: any, _theme: any) {
 			const text = (result.content ?? []).map((c: { text?: string }) => c.text ?? "").filter(Boolean).join("\n");
 			const first = text.split("\n").slice(0, 6).join("\n");
 			return renderToolPlainCard(first || text);
@@ -847,7 +845,7 @@ export default function delegateExtension(pi: ExtensionAPI) {
 			return renderToolCallCard(theme, { title: "delegate_send", subject: "steer", qualifier: runId });
 		},
 		// eslint-disable-next-line @typescript-eslint/no-explicit-any
-		renderResult(result: any, theme: any) {
+		renderResult(result: any, _theme: any) {
 			const text = (result.content ?? []).map((c: { text?: string }) => c.text ?? "").filter(Boolean).join("\n");
 			return renderToolPlainCard(text.split("\n")[0] ?? text);
 		},
@@ -898,7 +896,7 @@ export default function delegateExtension(pi: ExtensionAPI) {
 			return renderToolCallCard(theme, { title: "delegate_answer", subject: "answer", qualifier: runId });
 		},
 		// eslint-disable-next-line @typescript-eslint/no-explicit-any
-		renderResult(result: any, theme: any) {
+		renderResult(result: any, _theme: any) {
 			const text = (result.content ?? []).map((c: { text?: string }) => c.text ?? "").filter(Boolean).join("\n");
 			return renderToolPlainCard(text.split("\n")[0] ?? text);
 		},
@@ -1000,12 +998,6 @@ export default function delegateExtension(pi: ExtensionAPI) {
 	const runCommandForeground = async (task: string, role: "general" | "research", ctx: ExtensionCommandContext, timeoutMs?: number, extras?: { resumeFrom?: string; description?: string }): Promise<void> => {
 		const request = buildRequest(task, role, "command", ctx, timeoutMs, extras);
 		refreshDoctor(ctx);
-		let lastText = `[delegate] starting ${role} run…`;
-		const hooks = {
-			onUpdate: (u: RunStreamUpdate) => {
-				lastText = `[delegate ${u.runId} · ${u.role} · ${u.phase} · ${Math.round(u.elapsedMs / 1000)}s] ${u.lastActions.slice(-1)[0] ?? ""}`.trim();
-			},
-		};
 		if (ctx.mode === "tui") {
 			let res: RunAttemptResult | undefined;
 			const viewState: RunningViewState = {
@@ -1030,9 +1022,7 @@ export default function delegateExtension(pi: ExtensionAPI) {
 				});
 			};
 			const runPromise = app.run(request, {
-				...hooks,
 				onUpdate: (u: RunStreamUpdate) => {
-					hooks.onUpdate?.(u);
 					viewState.runId = u.runId;
 					viewState.role = u.role;
 					viewState.phase = u.phase;
@@ -1167,7 +1157,7 @@ export default function delegateExtension(pi: ExtensionAPI) {
 			}
 			return;
 		}
-		const res = await app.run(request, hooks);
+		const res = await app.run(request);
 		if ("busy" in res && res.busy) {
 			say(ctx, `[delegate] busy — active run ${res.runId} (${res.role}). Use /delegate cancel.`, "warning");
 			return;
@@ -1533,6 +1523,7 @@ export default function delegateExtension(pi: ExtensionAPI) {
 		try {
 			await ctx.ui.custom<{ closed?: boolean }>(
 				(tui, theme, keybindings, done) => {
+					void theme; // the TalkView takes theme through its host below
 					let startMs = 0;
 					const state = (): import("./ui/talk-view.ts").TalkViewState => {
 						const stream = app.getBackgroundStream(runId);
@@ -1836,7 +1827,9 @@ export default function delegateExtension(pi: ExtensionAPI) {
 		// `(inherited)` rides as a pseudo-level so the pin can be cleared here too.
 		const items = [INHERITED_LEVEL, ...levels];
 		try {
-			const result = await ctx.ui.custom<string | undefined>((tui, theme, _keybindings, done) => {
+			// ThinkingSelectorComponent is pi's own widget: it paints itself with pi's
+			// global theme and keybindings, so the factory's tui/theme are not read here.
+			const result = await ctx.ui.custom<string | undefined>((_tui, _theme, _keybindings, done) => {
 				const selector = new ThinkingSelectorComponent(
 					(current && items.includes(current) ? current : INHERITED_LEVEL) as never,
 					items as never,
@@ -2113,7 +2106,7 @@ export default function delegateExtension(pi: ExtensionAPI) {
 		}
 	});
 
-	pi.on("before_agent_start", async (event: { systemPrompt?: string }, ctx) => {
+	pi.on("before_agent_start", async (event: { systemPrompt?: string }, _ctx) => {
 		if (!app.isStrict()) return undefined;
 		// Drift repair before provider call; keep advertised set to ['delegate'].
 		try {

@@ -58,11 +58,9 @@ function parseModeEntry(data: unknown): DelegateModeEntryV1 | null {
 export function replayModeEntries(branch: SessionEntryLike[]): ModeReplayResult {
 	const diagnostics: string[] = [];
 	let modeEnabled = false;
-	let sawAny = false;
 
 	for (const entry of branch) {
 		if (!isModeEntry(entry)) continue;
-		sawAny = true;
 		const parsed = parseModeEntry(entry.data);
 		if (!parsed) {
 			diagnostics.push(

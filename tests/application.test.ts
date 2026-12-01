@@ -11,7 +11,7 @@ import * as path from "node:path";
 import * as store from "../extensions/run-store.ts";
 
 import { DelegateApplicationImpl } from "../extensions/application.ts";
-import { loadConfig, DEFAULT_DELEGATE_CONFIG } from "../extensions/config.ts";
+import { DEFAULT_DELEGATE_CONFIG } from "../extensions/config.ts";
 import { projectValueCell } from "@maheidem/pi-panel-kit";
 import type { DelegateAppConfig } from "../extensions/types.ts";
 
